@@ -143,6 +143,7 @@ export interface UserSettingsRecord {
   reminder: ReminderConfig;
   focusMode: boolean;
   hideTextForRecitation: boolean;
+  themeMode?: 'light' | 'dark';
   deviceId: string;
   lastSyncedAt: number | null;
 }

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -11,11 +12,23 @@
     --wirdi-ink: #17241f;
   }
 
+  .dark {
+    --wirdi-bg: #08120f;
+    --wirdi-paper: #101e19;
+    --wirdi-paper-border: #2c473d;
+    --wirdi-emerald: #0b221b;
+    --wirdi-emerald-soft: #14382d;
+    --wirdi-gold: #d9ae4e;
+    --wirdi-ink: #ece6d8;
+    color-scheme: dark;
+  }
+
   body {
     font-family: 'Cairo', system-ui, -apple-system, sans-serif;
     background-color: var(--wirdi-bg);
     color: var(--wirdi-ink);
     -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 }
 
@@ -31,6 +44,16 @@
     inset 0 0 0 6px #fdf9ee,
     inset 0 0 0 8px #c8a863,
     0 18px 42px -18px rgba(15, 46, 37, 0.24);
+}
+
+.dark .mushaf-page-frame {
+  background: radial-gradient(circle at top center, #13231d 0%, #0d1915 100%);
+  border-color: #5b4a26;
+  color: #efe7d5;
+  box-shadow:
+    inset 0 0 0 6px #101f1a,
+    inset 0 0 0 8px #6c5629,
+    0 18px 42px -18px rgba(0, 0, 0, 0.65);
 }
 
 .mushaf-line-qcf {
@@ -54,6 +77,92 @@
   border-bottom: 1.5px solid #c9a65b;
 }
 
+.dark .surah-ornament-banner {
+  background: linear-gradient(90deg, rgba(217, 174, 78, 0.14), rgba(20, 56, 45, 0.55), rgba(217, 174, 78, 0.14));
+  border-top-color: #8f7235;
+  border-bottom-color: #8f7235;
+  color: #f6de9b;
+}
+
+/* Comprehensive cohesive Night Mode surface & typography adaptation across all views */
+.dark .bg-\[\#f6f1e6\] {
+  background-color: #08120f;
+}
+.dark .bg-white,
+.dark .bg-white\/90 {
+  background-color: #11201b;
+}
+.dark .bg-\[\#fffdf7\],
+.dark .bg-\[\#fdfaf2\],
+.dark .bg-\[\#fdf8ea\],
+.dark .bg-\[\#f8f3e6\],
+.dark .bg-\[\#f2e8d0\],
+.dark .bg-\[\#fdf3db\] {
+  background-color: #162923;
+}
+.dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+.dark .bg-amber-50 {
+  background-color: rgba(217, 174, 78, 0.14);
+}
+.dark .border-\[\#d9c59a\],
+.dark .border-\[\#d9c59a\]\/70,
+.dark .border-\[\#c8a863\]\/70,
+.dark .border-\[\#e8dcc0\] {
+  border-color: #2b463b;
+}
+.dark .divide-\[\#f2ead8\] > :not(:last-child) {
+  border-color: #223830;
+}
+.dark .text-\[\#0f2e25\],
+.dark .text-\[\#17241f\],
+.dark .text-\[\#172822\],
+.dark .text-\[\#14201b\],
+.dark .text-\[\#23332d\],
+.dark .text-\[\#2a3b34\],
+.dark .text-\[\#2c3b35\] {
+  color: #eef1e9;
+}
+.dark .text-\[\#5c6d66\],
+.dark .text-\[\#5b4721\],
+.dark .text-\[\#7c8c85\] {
+  color: #9cb3aa;
+}
+.dark .text-\[\#7a560f\],
+.dark .text-amber-950,
+.dark .text-amber-900 {
+  color: #f0cc75;
+}
+.dark .text-emerald-900,
+.dark .text-emerald-800 {
+  color: #86efac;
+}
+.dark .hover\:bg-\[\#f2e8d0\]:hover,
+.dark .hover\:bg-\[\#f6f1e6\]:hover,
+.dark .hover\:bg-\[\#e8d9b4\]:hover {
+  background-color: #1d352d;
+}
+.dark .mushaf-page-frame .bg-\[\#e9d59c\]\/50,
+.dark .mushaf-page-frame .bg-\[\#e9d59c\]\/60 {
+  background-color: rgba(217, 174, 78, 0.28);
+  color: #fff8e1;
+}
+.dark .mushaf-page-frame .bg-\[\#d4a948\]\/55 {
+  background-color: rgba(217, 174, 78, 0.5);
+  color: #ffffff;
+}
+.dark .mushaf-page-frame .bg-\[\#0f2e25\]\/12 {
+  background-color: rgba(217, 174, 78, 0.18);
+}
+.dark input:not([type="range"]):not([type="checkbox"]),
+.dark select,
+.dark textarea {
+  background-color: #0d1a16;
+  color: #eef1e9;
+  border-color: #2f4d41;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
@@ -62,6 +171,9 @@
 ::-webkit-scrollbar-thumb {
   background: rgba(15, 46, 37, 0.22);
   border-radius: 999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(217, 174, 78, 0.28);
 }
 ::-webkit-scrollbar-track {
   background: transparent;

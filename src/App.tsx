@@ -7,10 +7,12 @@ import {
   Headphones,
   Home,
   Minimize2,
+  Moon,
   Search,
   Settings2,
   ShieldCheck,
   Sparkles,
+  Sun,
 } from 'lucide-react';
 import { db, getKV, setKV, type UserSettingsRecord } from './db/wirdiDb';
 import { audioEngine, type AudioEngineSnapshot } from './services/audioEngine';
@@ -40,6 +42,17 @@ import { SearchModal } from './components/SearchModal';
 type MainTabId = 'home' | 'mushaf' | 'schedule' | 'more';
 type MoreSubTabId = 'reciters' | 'srs' | 'offline' | 'verifier';
 
+const LS_THEME_KEY = 'wirdi_theme_v1';
+
+function readThemeSync(): 'light' | 'dark' {
+  if (typeof window === 'undefined') return 'light';
+  try {
+    return window.localStorage.getItem(LS_THEME_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
 const DEFAULT_SETTINGS: UserSettingsRecord = {
   key: 'main',
   fontMode: 'qcf_v2',
@@ -48,6 +61,7 @@ const DEFAULT_SETTINGS: UserSettingsRecord = {
   reminder: DEFAULT_REMINDER_CONFIG,
   focusMode: false,
   hideTextForRecitation: false,
+  themeMode: 'light',
   deviceId: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'wirdi-device',
   lastSyncedAt: null,
 };
@@ -59,7 +73,11 @@ export function App() {
   const [moreTab, setMoreTab] = useState<MoreSubTabId>('reciters');
   const [currentPage, setCurrentPage] = useState<number>(initialMemory.lastPage || 2);
   const [audioSnap, setAudioSnap] = useState<AudioEngineSnapshot>(() => audioEngine.getSnapshot());
-  const [settings, setSettings] = useState<UserSettingsRecord>(DEFAULT_SETTINGS);
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => readThemeSync());
+  const [settings, setSettings] = useState<UserSettingsRecord>(() => ({
+    ...DEFAULT_SETTINGS,
+    themeMode: readThemeSync(),
+  }));
   const [searchOpen, setSearchOpen] = useState(false);
   const [dueCount, setDueCount] = useState(0);
   const [reminderBanner, setReminderBanner] = useState<string | null>(null);
@@ -115,7 +133,15 @@ export function App() {
           }),
         );
       }
-      if (savedSettings) setSettings({ ...DEFAULT_SETTINGS, ...savedSettings });
+      if (savedSettings) {
+        setSettings({ ...DEFAULT_SETTINGS, ...savedSettings });
+        if (savedSettings.themeMode === 'dark' || savedSettings.themeMode === 'light') {
+          const localTheme = typeof window !== 'undefined' ? window.localStorage.getItem(LS_THEME_KEY) : null;
+          if (!localTheme) {
+            setThemeMode(savedSettings.themeMode);
+          }
+        }
+      }
       setDueCount(dueCards);
     }
 
@@ -152,6 +178,30 @@ export function App() {
     const interval = setInterval(() => void checkReminders(), 60_000);
     return () => clearInterval(interval);
   }, [settings]);
+
+  useEffect(() => {
+    const isDark = themeMode === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#071410' : '#0f2e25');
+    }
+    try {
+      window.localStorage.setItem(LS_THEME_KEY, themeMode);
+    } catch {}
+  }, [themeMode]);
+
+  const toggleThemeMode = useCallback(() => {
+    setThemeMode((prev) => {
+      const next: 'light' | 'dark' = prev === 'dark' ? 'light' : 'dark';
+      setSettings((s) => {
+        const updated: UserSettingsRecord = { ...s, themeMode: next };
+        void setKV('settings', updated);
+        return updated;
+      });
+      return next;
+    });
+  }, []);
 
   const updateSettings = useCallback((updater: (prev: UserSettingsRecord) => UserSettingsRecord) => {
     setSettings((prev) => {
@@ -260,15 +310,28 @@ export function App() {
                 })}
               </nav>
 
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                aria-label="بحث وعلامات"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#f6de9b] hover:bg-white/20"
-              >
-                <Search className="h-4 w-4" />
-                <span className="sm:hidden">بحث</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleThemeMode}
+                  aria-label={themeMode === 'dark' ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
+                  title={themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+                  className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#f6de9b] transition hover:bg-white/20"
+                >
+                  {themeMode === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                  <span>{themeMode === 'dark' ? 'نهاري' : 'ليلي'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  aria-label="بحث وعلامات"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#f6de9b] hover:bg-white/20"
+                >
+                  <Search className="h-4 w-4" />
+                  <span className="sm:hidden">بحث</span>
+                </button>
+              </div>
             </div>
 
             {/* Mobile Full-Width 4-Column Equal Grid Nav (< 640px) — Compact & Unclipped */}
@@ -298,7 +361,7 @@ export function App() {
           </div>
         </header>
       ) : (
-        <div className="sticky top-0 z-30 flex justify-center px-3 pt-[calc(env(safe-area-inset-top)+0.4rem)]">
+        <div className="sticky top-0 z-30 flex justify-center gap-2 px-3 pt-[calc(env(safe-area-inset-top)+0.4rem)]">
           <button
             type="button"
             onClick={() => updateSettings((s) => ({ ...s, focusMode: false }))}
@@ -306,6 +369,15 @@ export function App() {
           >
             <Minimize2 className="h-3.5 w-3.5" />
             <span>إنهاء وضع التركيز</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleThemeMode}
+            aria-label={themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+            className="inline-flex items-center gap-1 rounded-full border border-[#c8a863] bg-[#0f2e25]/90 px-3 py-1 text-xs font-bold text-[#f6de9b] shadow-lg backdrop-blur-xs"
+          >
+            {themeMode === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            <span>{themeMode === 'dark' ? 'نهاري' : 'ليلي'}</span>
           </button>
         </div>
       )}
