@@ -29,6 +29,7 @@ import {
   isSurahInDiskLibrary,
   probeLocalAlafasyManifest,
 } from './localAudioLibrary';
+import { saveMemoryPatch } from './memoryService';
 
 export type PlaybackMode = 'surah' | 'ayah' | 'page' | 'range' | 'continuous';
 export type ConnectionStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'reconnecting' | 'offline' | 'error';
@@ -282,6 +283,14 @@ class SmartQuranAudioEngine {
       updatedAt: now,
     };
     void setKV('playerState', payload);
+    saveMemoryPatch({
+      lastPage: this.state.pageNumber,
+      lastSurah: this.state.surahNumber,
+      lastAyah: this.state.ayahNumber,
+      lastVerseKey: `${this.state.surahNumber}:${this.state.ayahNumber}`,
+      lastAudioTimeSec: this.state.currentTimeSec,
+      lastReciterId: this.state.reciter.id,
+    });
   }
 
   private async resolvePlayableSrc(url: string): Promise<{ src: string; fromCache: boolean }> {

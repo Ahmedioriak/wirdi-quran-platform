@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  BookmarkCheck,
   Briefcase,
   Check,
   Clock,
@@ -30,10 +31,13 @@ import {
   type DailySlotTask,
 } from '../services/continuousPlan';
 import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
+import { formatMemorySummaryAr, type WirdiMemoryState } from '../services/memoryService';
 
 interface HomeDashboardProps {
   audioSnap: AudioEngineSnapshot;
+  memory: WirdiMemoryState;
   onOpenMushafPage: (page: number, enableRecitationMode?: boolean) => void;
+  onResumeFromMemory: () => void;
   onOpenFullSchedule: () => void;
   refreshSignal: number;
   onPlanMutated: () => void;
@@ -62,7 +66,9 @@ function getSlotIcon(slotId: DailySlotId) {
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   audioSnap,
+  memory,
   onOpenMushafPage,
+  onResumeFromMemory,
   onOpenFullSchedule,
   refreshSignal,
   onPlanMutated,
@@ -153,6 +159,37 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
   return (
     <section className="mx-auto mb-4 max-w-3xl space-y-3">
+      {/* 0. Saved Memory Strip ("ذاكرة آخر موضع وصلت إليه") */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#c8a863]/70 bg-[#fdf8ea] px-3.5 py-2.5 shadow-2xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <BookmarkCheck className="h-4 w-4 shrink-0 text-[#0f2e25]" />
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-[#7a560f]">ذاكرة آخر موضع وصلت إليه (محفوظة تلقائياً):</div>
+            <div className="truncate text-xs font-extrabold text-[#0f2e25]">
+              {formatMemorySummaryAr(memory)}
+            </div>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onResumeFromMemory}
+            className="inline-flex items-center gap-1 rounded-xl bg-[#0f2e25] px-3 py-1.5 text-[11px] font-bold text-[#f6de9b] hover:bg-[#194a3c]"
+          >
+            <Play className="h-3 w-3 fill-current" />
+            <span>أكمل من هنا</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenMushafPage(memory.lastPage, false)}
+            className="inline-flex items-center gap-1 rounded-xl border border-[#d9c59a] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0f2e25] hover:bg-[#f2e8d0]"
+          >
+            <BookOpen className="h-3 w-3" />
+            <span>ص {memory.lastPage}</span>
+          </button>
+        </div>
+      </div>
+
       {/* 1. Ultra-Simple Hero Card */}
       <div className="rounded-3xl border border-[#c8a863]/70 bg-gradient-to-l from-[#0f2e25] to-[#194a3c] p-4 text-white shadow-md sm:p-5">
         {/* Clean 1-row Daily Pace Selector */}

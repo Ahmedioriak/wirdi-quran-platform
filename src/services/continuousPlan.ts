@@ -1,4 +1,5 @@
 import { db, getKV, setKV, type ReviewLogRecord, type SrsCardRecord } from '../db/wirdiDb';
+import { readPlanMirrorSync, savePlanMirrorSync } from './memoryService';
 import {
   getHalfHizbRangeMeta,
   TOTAL_HALF_HIZBS,
@@ -246,19 +247,27 @@ export interface ContinuousScheduleSummary {
 }
 
 export async function loadContinuousPlan(): Promise<ContinuousPlanConfig> {
+  const mirror = readPlanMirrorSync<Partial<ContinuousPlanConfig>>();
   const saved = await getKV<Partial<ContinuousPlanConfig>>('continuousPlanV2');
-  if (!saved || !saved.startDateKey) {
+  const chosen =
+    mirror && (!saved || (mirror.updatedAt ?? 0) > (saved.updatedAt ?? 0)) ? mirror : saved;
+  if (!chosen || !chosen.startDateKey) {
     const fresh = createDefaultContinuousPlan();
+    savePlanMirrorSync(fresh);
     await setKV('continuousPlanV2', fresh);
     return fresh;
   }
-  const span = saved.dailyHalfHizbs;
+  const span = chosen.dailyHalfHizbs;
   const validSpan: DailyHalfHizbSpan = span === 1 || span === 2 || span === 3 || span === 4 ? span : 1;
-  return { ...createDefaultContinuousPlan(), ...saved, dailyHalfHizbs: validSpan };
+  const normalized = { ...createDefaultContinuousPlan(), ...chosen, dailyHalfHizbs: validSpan };
+  savePlanMirrorSync(normalized);
+  return normalized;
 }
 
 export async function saveContinuousPlan(plan: ContinuousPlanConfig): Promise<void> {
-  await setKV('continuousPlanV2', { ...plan, updatedAt: Date.now() });
+  const stamped = { ...plan, updatedAt: Date.now() };
+  savePlanMirrorSync(stamped);
+  await setKV('continuousPlanV2', stamped);
 }
 
 export function buildContinuousSchedule(params: {

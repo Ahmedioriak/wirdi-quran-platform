@@ -21,6 +21,12 @@ import {
   sendLocalNotification,
   type ReminderConfig,
 } from './services/reminderService';
+import {
+  hydrateMemoryFromDb,
+  readMemorySync,
+  saveMemoryPatch,
+  type WirdiMemoryState,
+} from './services/memoryService';
 import { MushafView } from './components/MushafView';
 import { HomeDashboard } from './components/HomeDashboard';
 import { SchedulePanel } from './components/SchedulePanel';
@@ -47,9 +53,11 @@ const DEFAULT_SETTINGS: UserSettingsRecord = {
 };
 
 export function App() {
-  const [mainTab, setMainTab] = useState<MainTabId>('home');
+  const initialMemory = readMemorySync();
+  const [memory, setMemory] = useState<WirdiMemoryState>(initialMemory);
+  const [mainTab, setMainTab] = useState<MainTabId>(initialMemory.lastTab || 'home');
   const [moreTab, setMoreTab] = useState<MoreSubTabId>('reciters');
-  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [currentPage, setCurrentPage] = useState<number>(initialMemory.lastPage || 1);
   const [audioSnap, setAudioSnap] = useState<AudioEngineSnapshot>(() => audioEngine.getSnapshot());
   const [settings, setSettings] = useState<UserSettingsRecord>(DEFAULT_SETTINGS);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -57,16 +65,56 @@ export function App() {
   const [reminderBanner, setReminderBanner] = useState<string | null>(null);
   const [planRefreshSignal, setPlanRefreshSignal] = useState(0);
 
+  const selectTab = useCallback((tab: MainTabId) => {
+    setMainTab(tab);
+    setMemory(saveMemoryPatch({ lastTab: tab }));
+  }, []);
+
+  const changePageWithMemory = useCallback((page: number) => {
+    setCurrentPage(page);
+    setMemory(saveMemoryPatch({ lastPage: page }));
+  }, []);
+
   useEffect(() => {
-    const unsub = audioEngine.subscribe(setAudioSnap);
+    const unsub = audioEngine.subscribe((snap) => {
+      setAudioSnap(snap);
+      if (snap.isPlaying) {
+        setMemory((prev) =>
+          prev.lastPage === snap.pageNumber && prev.lastAyah === snap.ayahNumber && prev.lastSurah === snap.surahNumber
+            ? prev
+            : {
+                ...prev,
+                lastPage: snap.pageNumber,
+                lastSurah: snap.surahNumber,
+                lastAyah: snap.ayahNumber,
+                lastVerseKey: `${snap.surahNumber}:${snap.ayahNumber}`,
+                lastReciterId: snap.reciter.id,
+              },
+        );
+      }
+    });
 
     async function hydrate() {
-      const [savedPlayer, savedSettings, dueCards] = await Promise.all([
+      const [dbMemory, savedPlayer, savedSettings, dueCards] = await Promise.all([
+        hydrateMemoryFromDb(),
         audioEngine.restorePersistedState(),
         getKV<UserSettingsRecord>('settings'),
         db.srsCards.where('dueAt').belowOrEqual(Date.now()).count(),
       ]);
-      if (savedPlayer?.pageNumber) setCurrentPage(savedPlayer.pageNumber);
+      if (dbMemory.updatedAt > 0) {
+        setMemory(dbMemory);
+        setCurrentPage(dbMemory.lastPage);
+      } else if (savedPlayer?.pageNumber) {
+        setCurrentPage(savedPlayer.pageNumber);
+        setMemory(
+          saveMemoryPatch({
+            lastPage: savedPlayer.pageNumber,
+            lastSurah: savedPlayer.surahNumber,
+            lastAyah: savedPlayer.ayahNumber,
+            lastReciterId: savedPlayer.reciterId,
+          }),
+        );
+      }
       if (savedSettings) setSettings({ ...DEFAULT_SETTINGS, ...savedSettings });
       setDueCount(dueCards);
     }
@@ -77,9 +125,9 @@ export function App() {
 
   useEffect(() => {
     if (audioSnap.autoFollowMushaf && audioSnap.isPlaying && audioSnap.pageNumber !== currentPage) {
-      setCurrentPage(audioSnap.pageNumber);
+      changePageWithMemory(audioSnap.pageNumber);
     }
-  }, [audioSnap.autoFollowMushaf, audioSnap.isPlaying, audioSnap.pageNumber, currentPage]);
+  }, [audioSnap.autoFollowMushaf, audioSnap.isPlaying, audioSnap.pageNumber, currentPage, changePageWithMemory]);
 
   useEffect(() => {
     const checkReminders = async () => {
@@ -115,22 +163,34 @@ export function App() {
 
   const openMushafAt = useCallback(
     (page: number, enableRecitation?: boolean) => {
-      setCurrentPage(page);
-      setMainTab('mushaf');
+      changePageWithMemory(page);
+      selectTab('mushaf');
       if (typeof enableRecitation === 'boolean') {
         updateSettings((s) => ({ ...s, hideTextForRecitation: enableRecitation }));
       }
     },
-    [updateSettings],
+    [changePageWithMemory, selectTab, updateSettings],
   );
 
-  const handleJumpLocation = useCallback((page: number, verseKey?: string) => {
-    setCurrentPage(page);
-    setMainTab('mushaf');
-    if (verseKey) {
-      void audioEngine.playPage(page, verseKey);
-    }
-  }, []);
+  const handleResumeFromMemory = useCallback(() => {
+    openMushafAt(memory.lastPage, false);
+    void audioEngine.playPage(memory.lastPage, memory.lastVerseKey);
+  }, [memory.lastPage, memory.lastVerseKey, openMushafAt]);
+
+  const handleJumpLocation = useCallback(
+    (page: number, verseKey?: string) => {
+      changePageWithMemory(page);
+      selectTab('mushaf');
+      if (verseKey) {
+        const [s, a] = verseKey.split(':').map(Number);
+        if (s && a) {
+          setMemory(saveMemoryPatch({ lastPage: page, lastSurah: s, lastAyah: a, lastVerseKey: verseKey }));
+        }
+        void audioEngine.playPage(page, verseKey);
+      }
+    },
+    [changePageWithMemory, selectTab],
+  );
 
   const isMushafActive = settings.focusMode || mainTab === 'mushaf';
 
@@ -162,7 +222,7 @@ export function App() {
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setMainTab(tab.id)}
+                      onClick={() => selectTab(tab.id)}
                       className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
                         active ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
                       }`}
@@ -252,13 +312,15 @@ export function App() {
             : 'mx-auto max-w-5xl px-3 py-4 sm:px-5'
         }
       >
-        {/* TAB 1: HOME PAGE (الرئيسية — Today's Wird, Play, Tasks, Weekly/Monthly Summary) */}
+        {/* TAB 1: HOME PAGE (الرئيسية — Memory Resume, Today's Wird, Play, Tasks) */}
         {!settings.focusMode && mainTab === 'home' ? (
           <HomeDashboard
             audioSnap={audioSnap}
+            memory={memory}
             refreshSignal={planRefreshSignal}
             onPlanMutated={() => setPlanRefreshSignal((n) => n + 1)}
-            onOpenFullSchedule={() => setMainTab('schedule')}
+            onOpenFullSchedule={() => selectTab('schedule')}
+            onResumeFromMemory={handleResumeFromMemory}
             onOpenMushafPage={openMushafAt}
           />
         ) : null}
@@ -267,7 +329,7 @@ export function App() {
         {isMushafActive ? (
           <MushafView
             pageNumber={currentPage}
-            onChangePage={setCurrentPage}
+            onChangePage={changePageWithMemory}
             activeVerseKey={audioSnap.activeVerseKey}
             activeWordPosition={audioSnap.activeWordPosition}
             fontMode={settings.fontMode}
