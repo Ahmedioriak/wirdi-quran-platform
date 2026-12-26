@@ -5,6 +5,7 @@ import {
   CalendarDays,
   HardDriveDownload,
   Headphones,
+  Home,
   Minimize2,
   Search,
   Settings2,
@@ -30,7 +31,7 @@ import { VerifierPanel } from './components/VerifierPanel';
 import { SyncOfflinePanel } from './components/SyncOfflinePanel';
 import { SearchModal } from './components/SearchModal';
 
-type MainTabId = 'home' | 'schedule' | 'more';
+type MainTabId = 'home' | 'mushaf' | 'schedule' | 'more';
 type MoreSubTabId = 'reciters' | 'srs' | 'offline' | 'verifier';
 
 const DEFAULT_SETTINGS: UserSettingsRecord = {
@@ -112,42 +113,65 @@ export function App() {
     });
   }, []);
 
+  const openMushafAt = useCallback(
+    (page: number, enableRecitation?: boolean) => {
+      setCurrentPage(page);
+      setMainTab('mushaf');
+      if (typeof enableRecitation === 'boolean') {
+        updateSettings((s) => ({ ...s, hideTextForRecitation: enableRecitation }));
+      }
+    },
+    [updateSettings],
+  );
+
   const handleJumpLocation = useCallback((page: number, verseKey?: string) => {
     setCurrentPage(page);
-    setMainTab('home');
+    setMainTab('mushaf');
     if (verseKey) {
       void audioEngine.playPage(page, verseKey);
     }
   }, []);
 
+  const isMushafActive = settings.focusMode || mainTab === 'mushaf';
+
   return (
-    <div className="min-h-screen pb-36">
-      {/* Clean Minimal 3-Tab Header (hidden in Focus Mode) */}
+    <div className={isMushafActive ? 'min-h-[100dvh] pb-24' : 'min-h-[100dvh] pb-32'}>
+      {/* Clean Top Bar: الرئيسية | المصحف | الجدول | المزيد */}
       {!settings.focusMode ? (
         <header className="sticky top-0 z-30 border-b border-[#c8a863]/40 bg-[#0f2e25] text-white shadow-xs">
-          <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2 sm:px-5">
             <div className="flex items-center gap-2">
-              <img src="/icon.svg" alt="وِردي" className="h-8 w-8 rounded-xl" />
-              <span className="text-base font-extrabold text-[#f6de9b]">وِردي</span>
+              <img src="/icon.svg" alt="وِردي" className="h-7 w-7 rounded-lg" />
+              <span className="hidden text-sm font-extrabold text-[#f6de9b] sm:inline">وِردي</span>
             </div>
 
-            {/* Only 3 Clean Tabs */}
             <nav className="flex items-center gap-1 rounded-2xl bg-white/10 p-1">
               <button
                 type="button"
                 onClick={() => setMainTab('home')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition sm:px-3 ${
                   mainTab === 'home' ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
                 }`}
               >
+                <Home className="h-3.5 w-3.5" />
+                <span>الرئيسية</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMainTab('mushaf')}
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition sm:px-3 ${
+                  mainTab === 'mushaf' ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
+                }`}
+              >
                 <BookOpen className="h-3.5 w-3.5" />
-                <span>اليوم</span>
+                <span>المصحف</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setMainTab('schedule')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition sm:px-3 ${
                   mainTab === 'schedule' ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
                 }`}
               >
@@ -158,7 +182,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setMainTab('more')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition sm:px-3 ${
                   mainTab === 'more' ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
                 }`}
               >
@@ -176,18 +200,18 @@ export function App() {
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="بحث وعلامات"
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-[#f6de9b] hover:bg-white/20"
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 text-[#f6de9b] hover:bg-white/20"
             >
               <Search className="h-4 w-4" />
             </button>
           </div>
         </header>
       ) : (
-        <div className="sticky top-2 z-30 flex justify-center px-3 pt-2">
+        <div className="sticky top-1.5 z-30 flex justify-center px-3 pt-1">
           <button
             type="button"
             onClick={() => updateSettings((s) => ({ ...s, focusMode: false }))}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#c8a863] bg-[#0f2e25]/90 px-4 py-1.5 text-xs font-bold text-[#f6de9b] shadow-lg backdrop-blur-xs"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#c8a863] bg-[#0f2e25]/90 px-4 py-1 text-xs font-bold text-[#f6de9b] shadow-lg backdrop-blur-xs"
           >
             <Minimize2 className="h-3.5 w-3.5" />
             <span>إنهاء وضع التركيز</span>
@@ -195,8 +219,8 @@ export function App() {
         </div>
       )}
 
-      {/* Optional Daily Reminder Banner */}
-      {!settings.focusMode && reminderBanner ? (
+      {/* Optional Daily Reminder Banner (only on Home/Schedule/More, never pushing Mushaf down) */}
+      {!isMushafActive && reminderBanner ? (
         <div className="mx-auto mt-3 max-w-3xl px-3">
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-950">
             <div className="flex items-center gap-2">
@@ -211,24 +235,20 @@ export function App() {
       ) : null}
 
       {/* Main Content */}
-      <main className="mx-auto max-w-5xl px-3 py-4 sm:px-5">
-        {/* TAB 1: HOME (Today's Simple Card + 4-Row Checklist + Madani Mushaf) */}
+      <main className={isMushafActive ? 'mx-auto max-w-4xl px-2.5 py-2 sm:px-4' : 'mx-auto max-w-5xl px-3 py-4 sm:px-5'}>
+        {/* TAB 1: HOME PAGE (الرئيسية — Today's Wird, Play, Tasks, Weekly/Monthly Summary) */}
         {!settings.focusMode && mainTab === 'home' ? (
           <HomeDashboard
             audioSnap={audioSnap}
             refreshSignal={planRefreshSignal}
             onPlanMutated={() => setPlanRefreshSignal((n) => n + 1)}
             onOpenFullSchedule={() => setMainTab('schedule')}
-            onOpenMushafPage={(p, enableRecitation) => {
-              setCurrentPage(p);
-              if (typeof enableRecitation === 'boolean') {
-                updateSettings((s) => ({ ...s, hideTextForRecitation: enableRecitation }));
-              }
-            }}
+            onOpenMushafPage={openMushafAt}
           />
         ) : null}
 
-        {settings.focusMode || mainTab === 'home' ? (
+        {/* TAB 2: DEDICATED ZERO-SCROLL QURAN MUSHAF PAGE (المصحف) */}
+        {isMushafActive ? (
           <MushafView
             pageNumber={currentPage}
             onChangePage={setCurrentPage}
@@ -264,20 +284,17 @@ export function App() {
           />
         ) : null}
 
-        {/* TAB 2: SCHEDULE (Weekly 7-Day Table + Monthly Khatma + Guide) */}
+        {/* TAB 3: SCHEDULE (الجدول — Weekly 7-Day Table + Monthly Khatma + Guide) */}
         {!settings.focusMode && mainTab === 'schedule' ? (
           <SchedulePanel
             audioSnap={audioSnap}
             refreshSignal={planRefreshSignal}
             onPlanMutated={() => setPlanRefreshSignal((n) => n + 1)}
-            onOpenMushafPage={(p) => {
-              setCurrentPage(p);
-              setMainTab('home');
-            }}
+            onOpenMushafPage={(p) => openMushafAt(p)}
           />
         ) : null}
 
-        {/* TAB 3: MORE (Reciters, Spaced Repetition & Stats, Offline & Sync, Mushaf Verifier) */}
+        {/* TAB 4: MORE (المزيد — Reciters, Offline & Sync, SRS & Stats, Mushaf Verifier) */}
         {!settings.focusMode && mainTab === 'more' ? (
           <div className="space-y-4">
             <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-1.5 rounded-2xl border border-[#d9c59a] bg-white p-1.5 shadow-xs">
@@ -345,12 +362,9 @@ export function App() {
                 currentPage={currentPage}
                 currentReciterId={audioSnap.reciter.id}
                 listeningSecondsThisSession={audioSnap.listeningSecondsThisSession}
-                onOpenPage={(p) => {
-                  setCurrentPage(p);
-                  setMainTab('home');
-                }}
+                onOpenPage={(p) => openMushafAt(p)}
                 onPlayPage={(p) => {
-                  setCurrentPage(p);
+                  openMushafAt(p);
                   void audioEngine.playPage(p);
                 }}
               />
@@ -365,10 +379,7 @@ export function App() {
       <AudioPlayerBar
         snapshot={audioSnap}
         currentMushafPage={currentPage}
-        onJumpToAudioPage={(p) => {
-          setCurrentPage(p);
-          setMainTab('home');
-        }}
+        onJumpToAudioPage={(p) => openMushafAt(p)}
       />
 
       {/* Search & Bookmarks Modal */}

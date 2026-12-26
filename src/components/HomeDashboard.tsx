@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Briefcase,
   Check,
   Clock,
@@ -209,6 +210,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <span>شغّل التلاوة الآن</span>
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenMushafPage(schedule.todaySegment.startPage, false)}
+              className="inline-flex items-center gap-1 rounded-2xl bg-white/12 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+              title="فتح صفحة القرآن مباشرة"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>المصحف</span>
             </button>
 
             <button
