@@ -135,7 +135,7 @@ export function App() {
   const isMushafActive = settings.focusMode || mainTab === 'mushaf';
 
   return (
-    <div className={isMushafActive ? 'min-h-[100dvh] pb-24' : 'min-h-[100dvh] pb-32'}>
+    <div className={isMushafActive ? 'flex h-[100dvh] flex-col overflow-hidden pb-[92px]' : 'min-h-[100dvh] pb-32'}>
       {/* Clean Top Bar: الرئيسية | المصحف | الجدول | المزيد */}
       {!settings.focusMode ? (
         <header className="sticky top-0 z-30 border-b border-[#c8a863]/40 bg-[#0f2e25] text-white shadow-xs">
@@ -235,7 +235,13 @@ export function App() {
       ) : null}
 
       {/* Main Content */}
-      <main className={isMushafActive ? 'mx-auto max-w-4xl px-2.5 py-2 sm:px-4' : 'mx-auto max-w-5xl px-3 py-4 sm:px-5'}>
+      <main
+        className={
+          isMushafActive
+            ? 'mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden px-2.5 py-1.5 sm:px-4'
+            : 'mx-auto max-w-5xl px-3 py-4 sm:px-5'
+        }
+      >
         {/* TAB 1: HOME PAGE (الرئيسية — Today's Wird, Play, Tasks, Weekly/Monthly Summary) */}
         {!settings.focusMode && mainTab === 'home' ? (
           <HomeDashboard

@@ -216,7 +216,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-2">
+    <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-1.5">
       {/* Compact Single-Row Mushaf Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-[#d9c59a]/70 bg-white/90 px-2.5 py-1.5 shadow-xs">
         <div className="flex items-center gap-1.5">
@@ -435,9 +435,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
       ) : null}
 
       {/* Authentic Single-Screen No-Scroll Madani Mushaf Page Frame */}
-      <div className="mushaf-page-frame relative flex min-h-[calc(100dvh-215px)] flex-col justify-between rounded-3xl px-4 py-3 sm:px-7 sm:py-4">
+      <div className="mushaf-page-frame relative flex min-h-0 flex-1 flex-col justify-between rounded-3xl px-4 py-2 sm:px-7 sm:py-2.5">
         {/* Mushaf Top Metadata Header */}
-        <div className="mb-1.5 flex items-center justify-between border-b border-[#d9c59a]/70 pb-1.5 text-[11px] font-semibold text-[#5b4721] sm:text-xs">
+        <div className="mb-1 flex shrink-0 items-center justify-between border-b border-[#d9c59a]/70 pb-1 text-[11px] font-semibold text-[#5b4721] sm:text-xs">
           <div className="flex items-center gap-1.5">
             <span>الجزء {toArabicIndicDigits(structuralMeta.juzNumber)}</span>
             <span className="text-[#c5a463]">•</span>
@@ -469,10 +469,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
           </div>
         ) : useQcfRendering ? (
           <div
-            className="mx-auto flex w-full max-w-[540px] flex-1 flex-col justify-center select-none"
+            className="mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly overflow-y-auto select-none"
             style={{
               fontFamily: `'${getQcfFontFamily(pageNumber)}', 'Amiri Quran', serif`,
-              fontSize: `clamp(${(1.0 * fontScale).toFixed(2)}rem, min(${(3.7 * fontScale).toFixed(2)}vw, ${(2.85 * fontScale).toFixed(2)}dvh), ${(1.62 * fontScale).toFixed(2)}rem)`,
+              fontSize: `clamp(${(0.94 * fontScale).toFixed(2)}rem, min(${(3.35 * fontScale).toFixed(2)}vw, ${(2.48 * fontScale).toFixed(2)}dvh), ${(1.48 * fontScale).toFixed(2)}rem)`,
             }}
           >
             {lineGroups.map((group) => (
@@ -584,7 +584,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
         )}
 
         {/* Mushaf Bottom Page Number & Quick Actions */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#d9c59a]/70 pt-2">
+        <div className="mt-1 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#d9c59a]/70 pt-1.5">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
