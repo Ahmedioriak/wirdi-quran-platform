@@ -153,7 +153,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const handleResetToHizb1 = async () => {
     const updated = await resetPlanToBeginning(plan);
     setPlan(updated);
-    onOpenMushafPage(1, false);
+    onOpenMushafPage(2, false);
     onPlanMutated();
   };
 

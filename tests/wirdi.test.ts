@@ -208,8 +208,9 @@ describe('Continuous 7-Listen Plan with 4 Selectable Daily Units (نصف حزب 
       liveSessionListenSec: 0,
       now,
     });
-    expect(juzSched.todaySegment.startPage).toBe(1);
+    expect(juzSched.todaySegment.startPage).toBe(2);
     expect(juzSched.todaySegment.endPage).toBe(21);
+    expect(juzSched.todaySegment.firstSurah).toBe(2);
     expect(juzSched.todaySegment.shortCodeAr).toBe('جزء 1');
     expect(juzSched.dailySlotTasks.map((t) => t.slotId)).toEqual([
       'after_fajr',

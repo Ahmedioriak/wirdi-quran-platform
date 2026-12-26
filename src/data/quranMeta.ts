@@ -210,7 +210,9 @@ export function getHalfHizbMeta(halfHizbNumber: number): HalfHizbMeta {
 
   const r1 = getRubAlHizbMeta(((num - 1) * 2 + 1) as RubAlHizbId);
   const r2 = getRubAlHizbMeta((num * 2) as RubAlHizbId);
-  const [firstSurah, firstAyah] = r1.first;
+  // Start the continuous Wirdi plan from the beginning of Surah Al-Baqarah (2:1, Page 2, ayahId 8)
+  const [firstSurah, firstAyah] = num === 1 ? [2, 1] : r1.first;
+  const firstAyahId = num === 1 ? 8 : r1.firstAyahId;
   const [lastSurah, lastAyah] = r2.last;
   const startPage = findPage(firstSurah as Surah, firstAyah as AyahNo);
   const endPage = findPage(lastSurah as Surah, lastAyah as AyahNo);
@@ -227,14 +229,14 @@ export function getHalfHizbMeta(halfHizbNumber: number): HalfHizbMeta {
     firstAyah,
     lastSurah,
     lastAyah,
-    firstAyahId: r1.firstAyahId,
+    firstAyahId,
     lastAyahId: r2.lastAyahId,
     firstVerseKey: `${firstSurah}:${firstAyah}`,
     lastVerseKey: `${lastSurah}:${lastAyah}`,
     startPage,
     endPage,
     pageCount: endPage - startPage + 1,
-    ayahCount: r2.lastAyahId - r1.firstAyahId + 1,
+    ayahCount: r2.lastAyahId - firstAyahId + 1,
     labelAr: `نصف الحزب ${num} (الحزب ${r1.hizbId} — ${halfInHizb === 1 ? 'النصف الأول' : 'النصف الثاني'})`,
     surahRangeAr:
       firstSurah === lastSurah ? `سورة ${startSurahName}` : `من ${startSurahName} إلى ${endSurahName}`,

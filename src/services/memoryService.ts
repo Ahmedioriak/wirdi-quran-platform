@@ -19,10 +19,10 @@ const LS_PLAN_MIRROR_KEY = 'wirdi_plan_mirror_v2';
 
 export const DEFAULT_MEMORY: WirdiMemoryState = {
   version: 1,
-  lastPage: 1,
-  lastSurah: 1,
+  lastPage: 2,
+  lastSurah: 2,
   lastAyah: 1,
-  lastVerseKey: '1:1',
+  lastVerseKey: '2:1',
   lastAudioTimeSec: 0,
   lastReciterId: DEFAULT_RECITER_ID,
   lastTab: 'home',
@@ -42,7 +42,7 @@ export function readMemorySync(): WirdiMemoryState {
     const page =
       typeof parsed.lastPage === 'number' && parsed.lastPage >= 1 && parsed.lastPage <= TOTAL_PAGES
         ? Math.trunc(parsed.lastPage)
-        : 1;
+        : 2;
     return {
       ...DEFAULT_MEMORY,
       ...parsed,

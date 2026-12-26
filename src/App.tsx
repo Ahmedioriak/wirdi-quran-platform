@@ -57,7 +57,7 @@ export function App() {
   const [memory, setMemory] = useState<WirdiMemoryState>(initialMemory);
   const [mainTab, setMainTab] = useState<MainTabId>(initialMemory.lastTab || 'home');
   const [moreTab, setMoreTab] = useState<MoreSubTabId>('reciters');
-  const [currentPage, setCurrentPage] = useState<number>(initialMemory.lastPage || 1);
+  const [currentPage, setCurrentPage] = useState<number>(initialMemory.lastPage || 2);
   const [audioSnap, setAudioSnap] = useState<AudioEngineSnapshot>(() => audioEngine.getSnapshot());
   const [settings, setSettings] = useState<UserSettingsRecord>(DEFAULT_SETTINGS);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -205,7 +205,7 @@ export function App() {
     <div className={isMushafActive ? 'flex h-[100dvh] flex-col overflow-hidden bg-[#f6f1e6]' : 'flex min-h-[100dvh] flex-col bg-[#f6f1e6]'}>
       {/* Mobile-First Header with Solid iPhone Safe-Area Top Background */}
       {!settings.focusMode ? (
-        <header className="sticky top-0 z-30 shrink-0 border-b border-[#c8a863]/40 bg-[#0f2e25] pt-[env(safe-area-inset-top)] text-white shadow-xs">
+        <header className="sticky top-0 z-30 shrink-0 border-b border-[#c8a863]/40 bg-[#0f2e25] pt-[calc(env(safe-area-inset-top)+2px)] text-white shadow-xs">
           <div className="mx-auto max-w-4xl px-3 py-1.5 sm:px-5 sm:py-2">
             {/* Top Row: Brand + Desktop Nav + Search */}
             <div className="flex items-center justify-between gap-2">

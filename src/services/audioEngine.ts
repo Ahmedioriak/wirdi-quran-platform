@@ -104,18 +104,18 @@ class SmartQuranAudioEngine {
       isPlaying: false,
       status: 'idle',
       errorMessage: null,
-      surahNumber: 1,
+      surahNumber: 2,
       ayahNumber: 1,
-      pageNumber: 1,
-      activeVerseKey: '1:1',
+      pageNumber: 2,
+      activeVerseKey: '2:1',
       activeWordPosition: null,
       currentTimeSec: 0,
       durationSec: 0,
       playbackRate: 1,
       repeatCount: 1,
       currentRepeatIteration: 1,
-      rangeStartPage: 1,
-      rangeEndPage: 2,
+      rangeStartPage: 2,
+      rangeEndPage: 7,
       autoFollowMushaf: true,
       queueIndex: 0,
       queueLength: 0,
@@ -245,17 +245,29 @@ class SmartQuranAudioEngine {
       return null;
     }
     const reciter = getReciterById(saved.reciterId);
+    const isOldDefaultFatihaIdle =
+      saved.surahNumber === 1 &&
+      saved.ayahNumber === 1 &&
+      saved.pageNumber === 1 &&
+      (saved.currentTimeSec || 0) === 0;
+    const surahNumber = isOldDefaultFatihaIdle ? 2 : saved.surahNumber || 2;
+    const ayahNumber = isOldDefaultFatihaIdle ? 1 : saved.ayahNumber || 1;
+    const pageNumber = isOldDefaultFatihaIdle ? 2 : saved.pageNumber || 2;
+    const rangeStartPage = isOldDefaultFatihaIdle ? 2 : saved.rangeStartPage || pageNumber;
+    const rangeEndPage = isOldDefaultFatihaIdle
+      ? 7
+      : saved.rangeEndPage || Math.min(604, pageNumber + 1);
     this.state = {
       ...this.state,
       reciter,
-      surahNumber: saved.surahNumber || 1,
-      ayahNumber: saved.ayahNumber || 1,
-      pageNumber: saved.pageNumber || 1,
-      activeVerseKey: `${saved.surahNumber || 1}:${saved.ayahNumber || 1}`,
+      surahNumber,
+      ayahNumber,
+      pageNumber,
+      activeVerseKey: `${surahNumber}:${ayahNumber}`,
       currentTimeSec: saved.currentTimeSec || 0,
       playbackMode: saved.playbackMode || 'page',
-      rangeStartPage: saved.rangeStartPage || saved.pageNumber || 1,
-      rangeEndPage: saved.rangeEndPage || Math.min(604, (saved.pageNumber || 1) + 1),
+      rangeStartPage,
+      rangeEndPage,
       repeatCount: typeof saved.repeatCount === 'number' ? saved.repeatCount : 1,
       playbackRate: saved.playbackRate || 1,
       autoFollowMushaf: saved.autoFollowMushaf ?? true,

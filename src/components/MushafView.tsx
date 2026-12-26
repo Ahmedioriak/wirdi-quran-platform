@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -87,6 +87,25 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [noteSavedFlash, setNoteSavedFlash] = useState(false);
+  const bodyContainerRef = useRef<HTMLDivElement | null>(null);
+  const [bodyBox, setBodyBox] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const el = bodyContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      setBodyBox((prev) =>
+        Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
+          ? prev
+          : { width: rect.width, height: rect.height },
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loading, error, fontMode, focusMode, qcfLoaded, pageData]);
 
   const structuralMeta = useMemo(() => getPageStructuralMeta(pageNumber), [pageNumber]);
   const primarySurah = useMemo(
@@ -163,6 +182,25 @@ export const MushafView: React.FC<MushafViewProps> = ({
   }, [pageData]);
 
   const useQcfRendering = fontMode === 'qcf_v2' && qcfLoaded && pageData?.source === 'quran.com-v4';
+
+  // Dynamically compute exact QCF V2 font size from measured available container box so all 15 lines
+  // (plus diacritics & any Surah banner) fit inside ONE screen with ZERO clipping on any iPhone/Android.
+  const qcfComputedFontSize = useMemo(() => {
+    if (bodyBox.width <= 0 || bodyBox.height <= 0) {
+      return `clamp(${(0.84 * fontScale).toFixed(2)}rem, min(${(3.95 * fontScale).toFixed(2)}vw, ${(2.05 * fontScale).toFixed(2)}dvh), ${(1.42 * fontScale).toFixed(2)}rem)`;
+    }
+    const lineCount = Math.max(lineGroups.length, pageNumber <= 2 ? 8 : 15);
+    const surahHeaderCount = lineGroups.reduce((sum, g) => sum + g.surahStartsBefore.length, 0);
+    // Reserve ~46px per surah header+basmala and ~4px vertical breathing room
+    const usableHeight = Math.max(180, bodyBox.height - surahHeaderCount * 46 - 4);
+    const usableWidth = Math.max(240, bodyBox.width - 6);
+    // Each QCF line needs ~1.60x font-size vertical clearance for tall Arabic tashkeel/diacritics
+    const maxByHeight = usableHeight / (lineCount * 1.6);
+    // Standard 15-line Madani Mushaf line spans ~20.5 QCF ems horizontally
+    const maxByWidth = usableWidth / (pageNumber <= 2 ? 15.5 : 20.5);
+    const basePx = Math.max(11.5, Math.min(25, Math.min(maxByHeight, maxByWidth)));
+    return `${(basePx * fontScale).toFixed(2)}px`;
+  }, [bodyBox.width, bodyBox.height, lineGroups, pageNumber, fontScale]);
 
   const handleToggleBookmark = async (verseKey: string, surahNumber: number, ayahNumber: number) => {
     if (bookmarksMap.has(verseKey)) {
@@ -435,9 +473,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
       ) : null}
 
       {/* Authentic Single-Screen No-Scroll Madani Mushaf Page Frame */}
-      <div className="mushaf-page-frame relative flex min-h-0 flex-1 flex-col justify-between rounded-3xl px-4 py-2 sm:px-7 sm:py-2.5">
+      <div className="mushaf-page-frame relative flex min-h-0 flex-1 flex-col justify-between rounded-2xl px-3 py-1.5 sm:rounded-3xl sm:px-7 sm:py-2.5">
         {/* Mushaf Top Metadata Header */}
-        <div className="mb-1 flex shrink-0 items-center justify-between border-b border-[#d9c59a]/70 pb-1 text-[11px] font-semibold text-[#5b4721] sm:text-xs">
+        <div className="mb-0.5 flex shrink-0 items-center justify-between border-b border-[#d9c59a]/70 pb-0.5 text-[11px] font-semibold text-[#5b4721] sm:mb-1 sm:pb-1 sm:text-xs">
           <div className="flex items-center gap-1.5">
             <span>الجزء {toArabicIndicDigits(structuralMeta.juzNumber)}</span>
             <span className="text-[#c5a463]">•</span>
@@ -450,7 +488,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
           </span>
         </div>
 
-        {/* Page Body — Viewport-height scaled so all 15 lines fit in ONE screen without scrolling */}
+        {/* Page Body — Measured dynamically with ResizeObserver so all 15 lines fit in ONE screen with zero clipping */}
         {loading ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 text-[#5c6d66]">
             <div className="h-7 w-7 animate-spin rounded-full border-3 border-[#d9c59a] border-t-[#0f2e25]" />
@@ -469,10 +507,13 @@ export const MushafView: React.FC<MushafViewProps> = ({
           </div>
         ) : useQcfRendering ? (
           <div
-            className="mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly overflow-y-auto px-0.5 select-none"
+            ref={bodyContainerRef}
+            className={`mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly px-0.5 py-0.5 select-none ${
+              fontScale > 1.02 ? 'overflow-y-auto' : 'overflow-hidden'
+            }`}
             style={{
               fontFamily: `'${getQcfFontFamily(pageNumber)}', 'Amiri Quran', serif`,
-              fontSize: `clamp(${(0.88 * fontScale).toFixed(2)}rem, min(${(4.15 * fontScale).toFixed(2)}vw, ${(2.28 * fontScale).toFixed(2)}dvh), ${(1.48 * fontScale).toFixed(2)}rem)`,
+              fontSize: qcfComputedFontSize,
             }}
           >
             {lineGroups.map((group) => (
@@ -584,7 +625,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
         )}
 
         {/* Mushaf Bottom Page Number & Quick Actions */}
-        <div className="mt-1 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#d9c59a]/70 pt-1.5">
+        <div className="mt-0.5 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-[#d9c59a]/70 pt-1 sm:mt-1 sm:pt-1.5">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
