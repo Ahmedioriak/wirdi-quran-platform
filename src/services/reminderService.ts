@@ -31,7 +31,7 @@ export function sendLocalNotification(title: string, body: string): boolean {
   try {
     new Notification(title, {
       body,
-      icon: '/icon.svg',
+      icon: '/pwa-192x192.png',
       dir: 'rtl',
       lang: 'ar',
     });

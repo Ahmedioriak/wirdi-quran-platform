@@ -102,10 +102,20 @@ function serveLocalAudioPlugin(): Plugin {
     },
     closeBundle() {
       // Copy ONLY lightweight public assets into dist/ (never the 1.6 GB personal offline MP3s)
-      const iconSrc = path.join(publicDir, 'icon.svg');
-      if (fs.existsSync(iconSrc)) {
-        fs.mkdirSync(distDir, { recursive: true });
-        fs.copyFileSync(iconSrc, path.join(distDir, 'icon.svg'));
+      fs.mkdirSync(distDir, { recursive: true });
+      const staticPublicFiles = [
+        'icon.svg',
+        'logo.png',
+        'apple-touch-icon.png',
+        'pwa-192x192.png',
+        'pwa-512x512.png',
+        'favicon-32x32.png',
+      ];
+      for (const file of staticPublicFiles) {
+        const src = path.join(publicDir, file);
+        if (fs.existsSync(src)) {
+          fs.copyFileSync(src, path.join(distDir, file));
+        }
       }
       const catalogSrc = path.join(publicDir, 'audio', 'mishary-alafasy', 'catalog.json');
       if (fs.existsSync(catalogSrc)) {
@@ -140,15 +150,21 @@ export default defineConfig({
         start_url: '/',
         icons: [
           {
-            src: 'icon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
+            src: 'pwa-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
             purpose: 'any maskable',
           },
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         globIgnores: ['**/audio/**'],
         runtimeCaching: [
           {

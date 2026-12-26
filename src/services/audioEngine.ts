@@ -177,7 +177,10 @@ class SmartQuranAudioEngine {
         title,
         artist: `الشيخ ${this.state.reciter.nameAr}`,
         album: 'وِردي — مصحف المدينة',
-        artwork: [{ src: '/icon.svg', sizes: '512x512', type: 'image/svg+xml' }],
+        artwork: [
+          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+        ],
       });
       navigator.mediaSession.playbackState = this.state.isPlaying ? 'playing' : 'paused';
 

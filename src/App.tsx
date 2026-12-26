@@ -209,9 +209,16 @@ export function App() {
           <div className="mx-auto max-w-4xl px-3 py-1.5 sm:px-5 sm:py-2">
             {/* Top Row: Brand + Desktop Nav + Search */}
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <img src="/icon.svg" alt="وِردي" className="h-6 w-6 rounded-lg sm:h-7 sm:w-7" />
-                <span className="text-sm font-extrabold text-[#f6de9b] sm:text-base">وِردي</span>
+              <div className="flex items-center gap-2">
+                <img
+                  src="/logo.png"
+                  alt="شعار وِردي"
+                  className="h-8 w-8 rounded-xl shadow-xs ring-1 ring-[#d9ae4e]/60 sm:h-9 sm:w-9"
+                />
+                <div className="leading-tight">
+                  <span className="block text-sm font-extrabold text-[#f6de9b] sm:text-base">وِردي</span>
+                  <span className="hidden text-[10px] text-emerald-100/75 sm:block">مصحف المدينة والتلاوة</span>
+                </div>
               </div>
 
               {/* Desktop Inline Nav (>= 640px) */}
