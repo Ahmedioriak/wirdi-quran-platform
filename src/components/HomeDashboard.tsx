@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   Radio,
+  RotateCcw,
   Sun,
   Sunrise,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ interface HomeDashboardProps {
   memory: WirdiMemoryState;
   onOpenMushafPage: (page: number, enableRecitationMode?: boolean) => void;
   onResumeFromMemory: () => void;
+  onRestartFromBeginning: () => void;
   onOpenFullSchedule: () => void;
   refreshSignal: number;
   onPlanMutated: () => void;
@@ -69,6 +71,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   memory,
   onOpenMushafPage,
   onResumeFromMemory,
+  onRestartFromBeginning,
   onOpenFullSchedule,
   refreshSignal,
   onPlanMutated,
@@ -77,6 +80,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [cards, setCards] = useState<SrsCardRecord[]>([]);
   const [logs, setLogs] = useState<ReviewLogRecord[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  const [restartDoneNotice, setRestartDoneNotice] = useState(false);
 
   const reload = async () => {
     const data = await getAllPlanData();
@@ -150,10 +155,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     onPlanMutated();
   };
 
-  const handleResetToHizb1 = async () => {
-    const updated = await resetPlanToBeginning(plan);
+  const handleRestartAll = async () => {
+    const updated = await resetPlanToBeginning(plan, new Date(), true);
     setPlan(updated);
-    onOpenMushafPage(2, false);
+    onRestartFromBeginning();
+    setConfirmRestart(false);
+    setRestartDoneNotice(true);
+    setTimeout(() => setRestartDoneNotice(false), 3200);
     onPlanMutated();
   };
 
@@ -278,8 +286,44 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <Radio className="h-3.5 w-3.5" />
               <span>للعمل</span>
             </button>
+
+            {!confirmRestart ? (
+              <button
+                type="button"
+                onClick={() => setConfirmRestart(true)}
+                className="inline-flex items-center gap-1 rounded-2xl border border-white/20 bg-white/8 px-3 py-2.5 text-xs font-bold text-emerald-100 hover:bg-white/20 hover:text-white"
+                title="إعادة التعيين والبدء من أول سورة البقرة (اليوم الأول — صفحة 2)"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>ابدأ من البداية</span>
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 rounded-2xl border border-amber-300/70 bg-black/30 px-2.5 py-1.5 text-xs">
+                <span className="font-bold text-[#f6de9b]">البدء من أول البقرة؟</span>
+                <button
+                  type="button"
+                  onClick={() => void handleRestartAll()}
+                  className="rounded-xl bg-[#d9ae4e] px-2.5 py-1 font-extrabold text-[#0d2820] hover:bg-[#e8bf63]"
+                >
+                  نعم، ابدأ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRestart(false)}
+                  className="rounded-xl bg-white/15 px-2 py-1 font-bold text-white hover:bg-white/25"
+                >
+                  إلغاء
+                </button>
+              </div>
+            )}
           </div>
         </div>
+
+        {restartDoneNotice ? (
+          <div className="mt-2.5 rounded-xl bg-emerald-400/20 px-3 py-1.5 text-xs font-bold text-emerald-100">
+            تمت إعادة البدء من أول سورة البقرة (نصف حزب 1 • ص 2) ✓
+          </div>
+        ) : null}
       </div>
 
       {/* 2. Ultra-Clean Daily Checklist (Compact 1-line rows) */}
@@ -290,22 +334,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </h3>
           <div className="flex items-center gap-2 text-[11px] font-bold">
             {schedule.dayIndex > 0 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleResetToHizb1()}
-                  className="rounded-lg bg-[#f2e8d0] px-2 py-0.5 text-[#0f2e25] hover:bg-[#e7d6ad]"
-                >
-                  العودة للحزب الأول
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handlePrevSegment()}
-                  className="text-[#5c6d66] hover:text-[#0f2e25] hover:underline"
-                >
-                  → السابق
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => void handlePrevSegment()}
+                className="text-[#5c6d66] hover:text-[#0f2e25] hover:underline"
+              >
+                → السابق
+              </button>
             ) : null}
             <button
               type="button"

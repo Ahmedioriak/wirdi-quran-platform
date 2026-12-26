@@ -662,12 +662,14 @@ export async function stepBackToPreviousHalfHizbDay(
 export async function resetPlanToBeginning(
   plan: ContinuousPlanConfig,
   now = new Date(),
+  clearCompletedTasks = true,
 ): Promise<ContinuousPlanConfig> {
   const updated: ContinuousPlanConfig = {
     ...plan,
     startDateKey: getDayKey(now),
     manualDayOffset: 0,
     startingHalfHizb: 1,
+    completedTaskIds: clearCompletedTasks ? [] : plan.completedTaskIds,
     updatedAt: now.getTime(),
   };
   await saveContinuousPlan(updated);

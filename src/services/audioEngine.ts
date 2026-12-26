@@ -792,6 +792,52 @@ class SmartQuranAudioEngine {
     }
   }
 
+  /**
+   * Resets audio playback, queues, and persisted position back to the start of Surah Al-Baqarah (2:1, Page 2).
+   */
+  public resetToBeginning(): void {
+    if (this.audio) {
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+    }
+    if (this.activeObjectUrl) {
+      URL.revokeObjectURL(this.activeObjectUrl);
+      this.activeObjectUrl = null;
+    }
+    this.queue = [];
+    this.queueIndex = 0;
+    this.localSegmentQueue = [];
+    this.localSegmentIndex = 0;
+    this.activeSegmentEndSec = null;
+    this.advancingSegment = false;
+    this.resumeSeekTargetSec = null;
+    this.timestamps = [];
+
+    this.state = {
+      ...this.state,
+      playbackMode: 'page',
+      isPlaying: false,
+      status: 'idle',
+      errorMessage: null,
+      surahNumber: 2,
+      ayahNumber: 1,
+      pageNumber: 2,
+      activeVerseKey: '2:1',
+      activeWordPosition: null,
+      currentTimeSec: 0,
+      durationSec: 0,
+      currentRepeatIteration: 1,
+      rangeStartPage: 2,
+      rangeEndPage: 7,
+      queueIndex: 0,
+      queueLength: 0,
+    };
+    this.emit();
+    this.updateMediaSession();
+    this.persistState(true);
+  }
+
   // ---- HTMLAudioElement Event Handlers ----
 
   private handleLoadedMetadata = () => {

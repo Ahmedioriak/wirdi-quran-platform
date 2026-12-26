@@ -177,6 +177,20 @@ export function App() {
     void audioEngine.playPage(memory.lastPage, memory.lastVerseKey);
   }, [memory.lastPage, memory.lastVerseKey, openMushafAt]);
 
+  const handleRestartFromBeginning = useCallback(() => {
+    audioEngine.resetToBeginning();
+    setCurrentPage(2);
+    setMemory(
+      saveMemoryPatch({
+        lastPage: 2,
+        lastSurah: 2,
+        lastAyah: 1,
+        lastVerseKey: '2:1',
+        lastAudioTimeSec: 0,
+      }),
+    );
+  }, []);
+
   const handleJumpLocation = useCallback(
     (page: number, verseKey?: string) => {
       changePageWithMemory(page);
@@ -328,6 +342,7 @@ export function App() {
             onPlanMutated={() => setPlanRefreshSignal((n) => n + 1)}
             onOpenFullSchedule={() => selectTab('schedule')}
             onResumeFromMemory={handleResumeFromMemory}
+            onRestartFromBeginning={handleRestartFromBeginning}
             onOpenMushafPage={openMushafAt}
           />
         ) : null}
