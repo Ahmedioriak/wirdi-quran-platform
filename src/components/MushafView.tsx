@@ -469,10 +469,10 @@ export const MushafView: React.FC<MushafViewProps> = ({
           </div>
         ) : useQcfRendering ? (
           <div
-            className="mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly overflow-y-auto select-none"
+            className="mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly overflow-y-auto px-0.5 select-none"
             style={{
               fontFamily: `'${getQcfFontFamily(pageNumber)}', 'Amiri Quran', serif`,
-              fontSize: `clamp(${(0.94 * fontScale).toFixed(2)}rem, min(${(3.35 * fontScale).toFixed(2)}vw, ${(2.48 * fontScale).toFixed(2)}dvh), ${(1.48 * fontScale).toFixed(2)}rem)`,
+              fontSize: `clamp(${(0.88 * fontScale).toFixed(2)}rem, min(${(4.15 * fontScale).toFixed(2)}vw, ${(2.28 * fontScale).toFixed(2)}dvh), ${(1.48 * fontScale).toFixed(2)}rem)`,
             }}
           >
             {lineGroups.map((group) => (

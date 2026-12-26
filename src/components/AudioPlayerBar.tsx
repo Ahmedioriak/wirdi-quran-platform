@@ -19,6 +19,7 @@ import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
 interface AudioPlayerBarProps {
   snapshot: AudioEngineSnapshot;
   currentMushafPage: number;
+  docked?: boolean;
   onJumpToAudioPage?: (page: number) => void;
 }
 
@@ -42,6 +43,7 @@ const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
 export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   snapshot,
   currentMushafPage,
+  docked = false,
   onJumpToAudioPage,
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -64,69 +66,70 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             : 'تشغيل متواصل أثناء العمل';
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#c8a863]/60 bg-[#0d2820]/96 pb-[env(safe-area-inset-bottom)] text-white shadow-2xl backdrop-blur-md">
-      <div className="mx-auto max-w-5xl px-3 py-2.5 sm:px-5">
+    <div
+      className={`${
+        docked ? 'relative z-40 shrink-0' : 'fixed inset-x-0 bottom-0 z-40'
+      } border-t border-[#c8a863]/60 bg-[#0d2820]/96 pb-[env(safe-area-inset-bottom)] text-white shadow-2xl backdrop-blur-md`}
+    >
+      <div className="mx-auto max-w-5xl px-3 py-1.5 sm:px-5 sm:py-2">
         {/* Status or Error Banner */}
         {snapshot.errorMessage ? (
-          <div className="mb-2 flex items-center gap-2 rounded-xl bg-amber-500/20 px-3 py-1.5 text-xs text-amber-200">
+          <div className="mb-1.5 flex items-center gap-2 rounded-xl bg-amber-500/20 px-2.5 py-1 text-[11px] text-amber-200">
             <WifiOff className="h-3.5 w-3.5 shrink-0" />
             <span>{snapshot.errorMessage}</span>
           </div>
         ) : null}
 
-        {/* Primary Compact Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+        {/* Ultra-Compact Single-Row Primary Bar (never wraps into 3 tall lines on iPhone) */}
+        <div className="flex items-center justify-between gap-2">
           {/* Reciter & Current Position Info */}
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1.5">
               <span className="truncate text-xs font-extrabold text-[#f6de9b] sm:text-sm">
-                الشيخ {snapshot.reciter.nameAr}
+                {snapshot.reciter.nameAr}
               </span>
-              <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-100">
+              <span className="hidden rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-100 sm:inline-block">
                 {modeLabelAr}
               </span>
               {snapshot.isFromOfflineCache ? (
-                <span className="rounded-md bg-emerald-400/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                <span className="hidden rounded-md bg-emerald-400/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 sm:inline-block">
                   {snapshot.localLibraryReady && snapshot.reciter.id === 'alafasy'
-                    ? 'مكتبة محلية 114/114 ✓'
+                    ? 'محلي 114/114 ✓'
                     : 'دون إنترنت ✓'}
                 </span>
               ) : null}
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-emerald-100/80">
-              <span>
-                سورة {surah.nameAr} • آية {snapshot.ayahNumber} • صفحة {snapshot.pageNumber}
-              </span>
-              {onJumpToAudioPage ? (
-                <button
-                  type="button"
-                  onClick={() => onJumpToAudioPage(snapshot.pageNumber)}
-                  className="inline-flex items-center gap-1 rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-[#f6de9b] hover:bg-white/20"
-                  title="الانتقال إلى صفحة المصحف المرتبطة بموضع الصوت"
-                >
-                  <BookOpen className="h-3 w-3" />
-                  <span>صفحة المصحف</span>
-                </button>
-              ) : null}
+            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-emerald-100/80">
+              <button
+                type="button"
+                onClick={() => onJumpToAudioPage?.(snapshot.pageNumber)}
+                className="inline-flex min-w-0 items-center gap-1 truncate text-right hover:text-[#f6de9b]"
+                title="الانتقال إلى صفحة المصحف المرتبطة بموضع الصوت"
+              >
+                <BookOpen className="h-3 w-3 shrink-0 text-[#f6de9b]" />
+                <span className="truncate">
+                  {surah.nameAr} • آية {snapshot.ayahNumber} • ص {snapshot.pageNumber}
+                </span>
+              </button>
               {snapshot.queueLength > 1 ? (
-                <span className="text-[#f6de9b]">
+                <span className="shrink-0 text-[10px] text-[#f6de9b]">
                   ({snapshot.queueIndex + 1}/{snapshot.queueLength})
                 </span>
               ) : null}
               {snapshot.repeatCount !== 1 ? (
-                <span className="text-[#f6de9b]">
-                  تكرار {snapshot.currentRepeatIteration}/{snapshot.repeatCount === 0 ? '∞' : snapshot.repeatCount}
+                <span className="shrink-0 text-[10px] text-[#f6de9b]">
+                  ×{snapshot.repeatCount === 0 ? '∞' : snapshot.repeatCount}
                 </span>
               ) : null}
             </div>
           </div>
 
           {/* Core Playback Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <button
               type="button"
               onClick={() => void audioEngine.prevStep()}
-              className="rounded-full p-2 text-emerald-100 transition hover:bg-white/10"
+              className="rounded-full p-1.5 text-emerald-100 transition hover:bg-white/10"
               title="السابق"
             >
               <SkipForward className="h-4 w-4" />
@@ -135,33 +138,33 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             <button
               type="button"
               onClick={() => void audioEngine.togglePlayPause()}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#d9ae4e] text-[#0d2820] shadow-md transition hover:bg-[#e8bf63] active:scale-95"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#d9ae4e] text-[#0d2820] shadow-md transition hover:bg-[#e8bf63] active:scale-95 sm:h-10 sm:w-10"
               title={snapshot.isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
             >
               {snapshot.status === 'loading' ? (
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#0d2820] border-t-transparent" />
               ) : snapshot.isPlaying ? (
-                <Pause className="h-5 w-5 fill-current" />
+                <Pause className="h-4 w-4 fill-current sm:h-5 sm:w-5" />
               ) : (
-                <Play className="h-5 w-5 fill-current" />
+                <Play className="h-4 w-4 fill-current sm:h-5 sm:w-5" />
               )}
             </button>
 
             <button
               type="button"
               onClick={() => void audioEngine.nextStep()}
-              className="rounded-full p-2 text-emerald-100 transition hover:bg-white/10"
+              className="rounded-full p-1.5 text-emerald-100 transition hover:bg-white/10"
               title="التالي"
             >
               <SkipBack className="h-4 w-4" />
             </button>
 
-            {/* Quick Reciter Switcher (Feature #8: without losing position) */}
+            {/* Quick Reciter Switcher (Desktop) */}
             <select
               aria-label="تغيير القارئ دون ضياع الموضع"
               value={snapshot.reciter.id}
               onChange={(e) => void audioEngine.switchReciter(e.target.value)}
-              className="hidden max-w-[165px] rounded-xl border border-white/15 bg-white/10 px-2 py-1.5 text-xs font-semibold text-white focus:border-[#d9ae4e] focus:outline-hidden md:block"
+              className="hidden max-w-[160px] rounded-xl border border-white/15 bg-white/10 px-2 py-1 text-xs font-semibold text-white focus:border-[#d9ae4e] focus:outline-hidden md:block"
             >
               {RECITERS.map((r) => (
                 <option key={r.id} value={r.id} className="bg-[#0d2820] text-white">
@@ -173,7 +176,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-[#f6de9b] hover:bg-white/20"
+              className="inline-flex items-center gap-0.5 rounded-xl border border-white/15 bg-white/10 px-2 py-1 text-[11px] font-semibold text-[#f6de9b] hover:bg-white/20"
             >
               <span>خيارات</span>
               {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
@@ -181,9 +184,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           </div>
         </div>
 
-        {/* Progress Seeker */}
-        <div className="mt-2 flex items-center gap-2 text-[10px] text-emerald-100/75" dir="ltr">
-          <span className="w-9 text-right font-mono">{formatTime(snapshot.currentTimeSec)}</span>
+        {/* Slim Progress Seeker */}
+        <div className="mt-1 flex items-center gap-2 text-[10px] text-emerald-100/75" dir="ltr">
+          <span className="w-8 text-right font-mono">{formatTime(snapshot.currentTimeSec)}</span>
           <input
             type="range"
             min={0}
@@ -192,9 +195,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             value={Math.min(snapshot.currentTimeSec, snapshot.durationSec || 1)}
             onChange={(e) => audioEngine.seekTo(Number(e.target.value))}
             aria-label="شريط تقدم التلاوة"
-            className="h-1.5 flex-1 cursor-pointer accent-[#d9ae4e]"
+            className="h-1 flex-1 cursor-pointer accent-[#d9ae4e]"
           />
-          <span className="w-9 font-mono">{formatTime(snapshot.durationSec)}</span>
+          <span className="w-8 font-mono">{formatTime(snapshot.durationSec)}</span>
         </div>
 
         {/* Expanded Smart Controls Drawer */}

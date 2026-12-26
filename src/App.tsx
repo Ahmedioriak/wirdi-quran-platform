@@ -202,15 +202,15 @@ export function App() {
   ];
 
   return (
-    <div className={isMushafActive ? 'flex h-[100dvh] flex-col overflow-hidden pb-[96px]' : 'min-h-[100dvh] pb-32'}>
-      {/* Mobile-First Header with iPhone Safe-Area Support (hidden in Focus Mode) */}
+    <div className={isMushafActive ? 'flex h-[100dvh] flex-col overflow-hidden bg-[#f6f1e6]' : 'flex min-h-[100dvh] flex-col bg-[#f6f1e6]'}>
+      {/* Mobile-First Header with Solid iPhone Safe-Area Top Background */}
       {!settings.focusMode ? (
         <header className="sticky top-0 z-30 shrink-0 border-b border-[#c8a863]/40 bg-[#0f2e25] pt-[env(safe-area-inset-top)] text-white shadow-xs">
-          <div className="mx-auto max-w-4xl px-3 py-2 sm:px-5">
+          <div className="mx-auto max-w-4xl px-3 py-1.5 sm:px-5 sm:py-2">
             {/* Top Row: Brand + Desktop Nav + Search */}
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <img src="/icon.svg" alt="وِردي" className="h-7 w-7 rounded-lg" />
+              <div className="flex items-center gap-1.5">
+                <img src="/icon.svg" alt="وِردي" className="h-6 w-6 rounded-lg sm:h-7 sm:w-7" />
                 <span className="text-sm font-extrabold text-[#f6de9b] sm:text-base">وِردي</span>
               </div>
 
@@ -250,23 +250,23 @@ export function App() {
               </button>
             </div>
 
-            {/* Mobile Full-Width 4-Column Equal Grid Nav (< 640px) — Zero Overflow, Zero Clipping */}
-            <nav className="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-white/10 p-1 sm:hidden">
+            {/* Mobile Full-Width 4-Column Equal Grid Nav (< 640px) — Compact & Unclipped */}
+            <nav className="mt-1.5 grid grid-cols-4 gap-1 rounded-xl bg-white/10 p-0.5 sm:hidden">
               {navTabs.map((tab) => {
                 const active = mainTab === tab.id;
                 return (
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setMainTab(tab.id)}
-                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-extrabold transition ${
+                    onClick={() => selectTab(tab.id)}
+                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-extrabold transition ${
                       active ? 'bg-[#d9ae4e] text-[#0d2820] shadow-xs' : 'text-emerald-100 hover:text-white'
                     }`}
                   >
                     {tab.icon}
                     <span className="leading-none">{tab.label}</span>
                     {tab.badge && tab.badge > 0 ? (
-                      <span className="absolute top-1 left-1.5 rounded-full bg-amber-300 px-1 text-[9px] font-extrabold text-[#0d2820]">
+                      <span className="absolute top-0.5 left-1 rounded-full bg-amber-300 px-1 text-[9px] font-extrabold text-[#0d2820]">
                         {tab.badge}
                       </span>
                     ) : null}
@@ -308,8 +308,8 @@ export function App() {
       <main
         className={
           isMushafActive
-            ? 'mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden px-2.5 py-1.5 sm:px-4'
-            : 'mx-auto max-w-5xl px-3 py-4 sm:px-5'
+            ? 'mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden px-2 py-1 sm:px-4 sm:py-1.5'
+            : 'mx-auto w-full max-w-5xl flex-1 px-3 py-4 pb-28 sm:px-5'
         }
       >
         {/* TAB 1: HOME PAGE (الرئيسية — Memory Resume, Today's Wird, Play, Tasks) */}
@@ -453,10 +453,11 @@ export function App() {
         ) : null}
       </main>
 
-      {/* Persistent Bottom Audio Player */}
+      {/* Persistent Bottom Audio Player — docked cleanly inside flex column on Mushaf so it NEVER overlaps any Ayah */}
       <AudioPlayerBar
         snapshot={audioSnap}
         currentMushafPage={currentPage}
+        docked={isMushafActive}
         onJumpToAudioPage={(p) => openMushafAt(p)}
       />
 
