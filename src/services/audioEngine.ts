@@ -283,14 +283,17 @@ class SmartQuranAudioEngine {
       updatedAt: now,
     };
     void setKV('playerState', payload);
-    saveMemoryPatch({
-      lastPage: this.state.pageNumber,
-      lastSurah: this.state.surahNumber,
-      lastAyah: this.state.ayahNumber,
-      lastVerseKey: `${this.state.surahNumber}:${this.state.ayahNumber}`,
-      lastAudioTimeSec: this.state.currentTimeSec,
-      lastReciterId: this.state.reciter.id,
-    });
+    // Only update reading memory when audio is actually playing so idle beforeunload never overwrites Mushaf page!
+    if (this.state.isPlaying) {
+      saveMemoryPatch({
+        lastPage: this.state.pageNumber,
+        lastSurah: this.state.surahNumber,
+        lastAyah: this.state.ayahNumber,
+        lastVerseKey: `${this.state.surahNumber}:${this.state.ayahNumber}`,
+        lastAudioTimeSec: this.state.currentTimeSec,
+        lastReciterId: this.state.reciter.id,
+      });
+    }
   }
 
   private async resolvePlayableSrc(url: string): Promise<{ src: string; fromCache: boolean }> {
