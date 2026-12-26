@@ -134,80 +134,90 @@ export function App() {
 
   const isMushafActive = settings.focusMode || mainTab === 'mushaf';
 
+  const navTabs: Array<{ id: MainTabId; label: string; icon: React.ReactNode; badge?: number }> = [
+    { id: 'home', label: 'الرئيسية', icon: <Home className="h-4 w-4" /> },
+    { id: 'mushaf', label: 'المصحف', icon: <BookOpen className="h-4 w-4" /> },
+    { id: 'schedule', label: 'الجدول', icon: <CalendarDays className="h-4 w-4" /> },
+    { id: 'more', label: 'المزيد', icon: <Settings2 className="h-4 w-4" />, badge: dueCount },
+  ];
+
   return (
-    <div className={isMushafActive ? 'flex h-[100dvh] flex-col overflow-hidden pb-[92px]' : 'min-h-[100dvh] pb-32'}>
-      {/* Clean Top Bar: الرئيسية | المصحف | الجدول | المزيد */}
+    <div className={isMushafActive ? 'flex h-[100dvh] flex-col overflow-hidden pb-[96px]' : 'min-h-[100dvh] pb-32'}>
+      {/* Mobile-First Header with iPhone Safe-Area Support (hidden in Focus Mode) */}
       {!settings.focusMode ? (
-        <header className="sticky top-0 z-30 border-b border-[#c8a863]/40 bg-[#0f2e25] text-white shadow-xs">
-          <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2 sm:px-5">
-            <div className="flex items-center gap-2">
-              <img src="/icon.svg" alt="وِردي" className="h-7 w-7 rounded-lg" />
-              <span className="hidden text-sm font-extrabold text-[#f6de9b] sm:inline">وِردي</span>
+        <header className="sticky top-0 z-30 shrink-0 border-b border-[#c8a863]/40 bg-[#0f2e25] pt-[env(safe-area-inset-top)] text-white shadow-xs">
+          <div className="mx-auto max-w-4xl px-3 py-2 sm:px-5">
+            {/* Top Row: Brand + Desktop Nav + Search */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <img src="/icon.svg" alt="وِردي" className="h-7 w-7 rounded-lg" />
+                <span className="text-sm font-extrabold text-[#f6de9b] sm:text-base">وِردي</span>
+              </div>
+
+              {/* Desktop Inline Nav (>= 640px) */}
+              <nav className="hidden items-center gap-1 rounded-2xl bg-white/10 p-1 sm:flex">
+                {navTabs.map((tab) => {
+                  const active = mainTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setMainTab(tab.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                        active ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
+                      }`}
+                    >
+                      {tab.icon}
+                      <span>{tab.label}</span>
+                      {tab.badge && tab.badge > 0 ? (
+                        <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-extrabold text-[#0d2820]">
+                          {tab.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="بحث وعلامات"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#f6de9b] hover:bg-white/20"
+              >
+                <Search className="h-4 w-4" />
+                <span className="sm:hidden">بحث</span>
+              </button>
             </div>
 
-            <nav className="flex items-center gap-1 rounded-2xl bg-white/10 p-1">
-              <button
-                type="button"
-                onClick={() => setMainTab('home')}
-                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition sm:px-3 ${
-                  mainTab === 'home' ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
-                }`}
-              >
-                <Home className="h-3.5 w-3.5" />
-                <span>الرئيسية</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMainTab('mushaf')}
-                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition sm:px-3 ${
-                  mainTab === 'mushaf' ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
-                }`}
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>المصحف</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMainTab('schedule')}
-                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition sm:px-3 ${
-                  mainTab === 'schedule' ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
-                }`}
-              >
-                <CalendarDays className="h-3.5 w-3.5" />
-                <span>الجدول</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMainTab('more')}
-                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition sm:px-3 ${
-                  mainTab === 'more' ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
-                }`}
-              >
-                <Settings2 className="h-3.5 w-3.5" />
-                <span>المزيد</span>
-                {dueCount > 0 ? (
-                  <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-extrabold text-[#0d2820]">
-                    {dueCount}
-                  </span>
-                ) : null}
-              </button>
+            {/* Mobile Full-Width 4-Column Equal Grid Nav (< 640px) — Zero Overflow, Zero Clipping */}
+            <nav className="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-white/10 p-1 sm:hidden">
+              {navTabs.map((tab) => {
+                const active = mainTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setMainTab(tab.id)}
+                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-extrabold transition ${
+                      active ? 'bg-[#d9ae4e] text-[#0d2820] shadow-xs' : 'text-emerald-100 hover:text-white'
+                    }`}
+                  >
+                    {tab.icon}
+                    <span className="leading-none">{tab.label}</span>
+                    {tab.badge && tab.badge > 0 ? (
+                      <span className="absolute top-1 left-1.5 rounded-full bg-amber-300 px-1 text-[9px] font-extrabold text-[#0d2820]">
+                        {tab.badge}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
             </nav>
-
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              aria-label="بحث وعلامات"
-              className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 text-[#f6de9b] hover:bg-white/20"
-            >
-              <Search className="h-4 w-4" />
-            </button>
           </div>
         </header>
       ) : (
-        <div className="sticky top-1.5 z-30 flex justify-center px-3 pt-1">
+        <div className="sticky top-0 z-30 flex justify-center px-3 pt-[calc(env(safe-area-inset-top)+0.4rem)]">
           <button
             type="button"
             onClick={() => updateSettings((s) => ({ ...s, focusMode: false }))}
