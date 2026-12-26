@@ -1,0 +1,990 @@
+import {
+  getKV,
+  setKV,
+  type PersistedPlayerState,
+  type VerseTimestamp,
+} from '../db/wirdiDb';
+import {
+  DEFAULT_RECITER_ID,
+  getAyahAudioUrl,
+  getFallbackSurahAudioUrl,
+  getPrimarySurahAudioUrl,
+  getReciterById,
+  type Reciter,
+} from '../data/reciters';
+import {
+  getAyahKeysForHalfHizbRange,
+  getAyahKeysForPage,
+  getAyahKeysForPageRange,
+  getHalfHizbRangeMeta,
+  getPageForAyah,
+  getSurahInfo,
+  TOTAL_SURAHS,
+  type DailyHalfHizbSpan,
+} from '../data/quranMeta';
+import { getChapterAudioMeta } from './quranApi';
+import {
+  getLocalAlafasySurahTimestamps,
+  getLocalDiskSurahUrl,
+  isSurahInDiskLibrary,
+  probeLocalAlafasyManifest,
+} from './localAudioLibrary';
+
+export type PlaybackMode = 'surah' | 'ayah' | 'page' | 'range' | 'continuous';
+export type ConnectionStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'reconnecting' | 'offline' | 'error';
+
+export interface AyahQueueItem {
+  surah: number;
+  ayah: number;
+  verseKey: string;
+  page: number;
+}
+
+interface LocalSurahSegmentItem {
+  surah: number;
+  startAyah: number;
+  endAyah: number;
+  startMs: number;
+  endMs: number;
+  timestamps: VerseTimestamp[];
+}
+
+export interface AudioEngineSnapshot {
+  reciter: Reciter;
+  playbackMode: PlaybackMode;
+  isPlaying: boolean;
+  status: ConnectionStatus;
+  errorMessage: string | null;
+  surahNumber: number;
+  ayahNumber: number;
+  pageNumber: number;
+  activeVerseKey: string | null;
+  activeWordPosition: number | null;
+  currentTimeSec: number;
+  durationSec: number;
+  playbackRate: number;
+  repeatCount: number; // 1 = once, 0 = infinite
+  currentRepeatIteration: number;
+  rangeStartPage: number;
+  rangeEndPage: number;
+  autoFollowMushaf: boolean;
+  queueIndex: number;
+  queueLength: number;
+  hasVerifiedSurahTimestamps: boolean;
+  isFromOfflineCache: boolean;
+  localLibraryReady: boolean;
+  listeningSecondsThisSession: number;
+}
+
+type Listener = (snapshot: AudioEngineSnapshot) => void;
+
+class SmartQuranAudioEngine {
+  private audio: HTMLAudioElement | null = null;
+  private listeners = new Set<Listener>();
+  private timestamps: VerseTimestamp[] = [];
+  private queue: AyahQueueItem[] = [];
+  private queueIndex = 0;
+  private localSegmentQueue: LocalSurahSegmentItem[] = [];
+  private localSegmentIndex = 0;
+  private activeSegmentEndSec: number | null = null;
+  private advancingSegment = false;
+  private activeObjectUrl: string | null = null;
+  private lastPersistAt = 0;
+  private lastTickAt = 0;
+  private triedFallbackUrl = false;
+  private resumeSeekTargetSec: number | null = null;
+  private state: AudioEngineSnapshot;
+
+  constructor() {
+    const defaultReciter = getReciterById(DEFAULT_RECITER_ID);
+    this.state = {
+      reciter: defaultReciter,
+      playbackMode: 'page',
+      isPlaying: false,
+      status: 'idle',
+      errorMessage: null,
+      surahNumber: 1,
+      ayahNumber: 1,
+      pageNumber: 1,
+      activeVerseKey: '1:1',
+      activeWordPosition: null,
+      currentTimeSec: 0,
+      durationSec: 0,
+      playbackRate: 1,
+      repeatCount: 1,
+      currentRepeatIteration: 1,
+      rangeStartPage: 1,
+      rangeEndPage: 2,
+      autoFollowMushaf: true,
+      queueIndex: 0,
+      queueLength: 0,
+      hasVerifiedSurahTimestamps: true,
+      isFromOfflineCache: false,
+      localLibraryReady: false,
+      listeningSecondsThisSession: 0,
+    };
+
+    if (typeof window !== 'undefined') {
+      this.initAudioElement();
+      window.addEventListener('online', this.handleOnline);
+      window.addEventListener('offline', this.handleOffline);
+      window.addEventListener('beforeunload', this.handleBeforeUnload);
+      void probeLocalAlafasyManifest(true).then((m) => {
+        if (m && m.surahCount > 0) {
+          this.state = { ...this.state, localLibraryReady: true };
+          this.emit();
+        }
+      });
+    }
+  }
+
+  private initAudioElement() {
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    audio.addEventListener('timeupdate', this.handleTimeUpdate);
+    audio.addEventListener('loadedmetadata', this.handleLoadedMetadata);
+    audio.addEventListener('ended', this.handleEnded);
+    audio.addEventListener('playing', this.handlePlaying);
+    audio.addEventListener('pause', this.handlePause);
+    audio.addEventListener('waiting', this.handleWaiting);
+    audio.addEventListener('stalled', this.handleWaiting);
+    audio.addEventListener('error', this.handleError);
+    this.audio = audio;
+  }
+
+  private enableIosPlaybackSession() {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) {
+      try {
+        nav.audioSession.type = 'playback';
+      } catch {
+        // Ignore on unsupported browsers
+      }
+    }
+  }
+
+  private updateMediaSession() {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const surah = getSurahInfo(this.state.surahNumber);
+    const title =
+      this.state.playbackMode === 'surah' || this.state.playbackMode === 'continuous'
+        ? `سورة ${surah.nameAr} — آية ${this.state.ayahNumber}`
+        : `صفحة ${this.state.pageNumber} • سورة ${surah.nameAr} (${this.state.ayahNumber})`;
+
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist: `الشيخ ${this.state.reciter.nameAr}`,
+        album: 'وِردي — مصحف المدينة',
+        artwork: [{ src: '/icon.svg', sizes: '512x512', type: 'image/svg+xml' }],
+      });
+      navigator.mediaSession.playbackState = this.state.isPlaying ? 'playing' : 'paused';
+
+      navigator.mediaSession.setActionHandler('play', () => {
+        void this.resume();
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        this.pause();
+      });
+      navigator.mediaSession.setActionHandler('nexttrack', () => {
+        void this.nextStep();
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', () => {
+        void this.prevStep();
+      });
+      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+        this.seekBy(-(details.seekOffset ?? 10));
+      });
+      navigator.mediaSession.setActionHandler('seekforward', (details) => {
+        this.seekBy(details.seekOffset ?? 10);
+      });
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          this.seekTo(details.seekTime);
+        }
+      });
+    } catch {
+      // Safe no-op
+    }
+  }
+
+  private emit() {
+    const copy = { ...this.state };
+    for (const listener of this.listeners) {
+      listener(copy);
+    }
+  }
+
+  public subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    listener({ ...this.state });
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  public getSnapshot(): AudioEngineSnapshot {
+    return { ...this.state };
+  }
+
+  public async restorePersistedState(): Promise<PersistedPlayerState | null> {
+    const [saved, manifest] = await Promise.all([
+      getKV<PersistedPlayerState>('playerState'),
+      probeLocalAlafasyManifest(),
+    ]);
+    const localReady = Boolean(manifest && manifest.surahCount === TOTAL_SURAHS);
+    if (!saved) {
+      if (localReady) {
+        this.state = { ...this.state, localLibraryReady: true };
+        this.emit();
+      }
+      return null;
+    }
+    const reciter = getReciterById(saved.reciterId);
+    this.state = {
+      ...this.state,
+      reciter,
+      surahNumber: saved.surahNumber || 1,
+      ayahNumber: saved.ayahNumber || 1,
+      pageNumber: saved.pageNumber || 1,
+      activeVerseKey: `${saved.surahNumber || 1}:${saved.ayahNumber || 1}`,
+      currentTimeSec: saved.currentTimeSec || 0,
+      playbackMode: saved.playbackMode || 'page',
+      rangeStartPage: saved.rangeStartPage || saved.pageNumber || 1,
+      rangeEndPage: saved.rangeEndPage || Math.min(604, (saved.pageNumber || 1) + 1),
+      repeatCount: typeof saved.repeatCount === 'number' ? saved.repeatCount : 1,
+      playbackRate: saved.playbackRate || 1,
+      autoFollowMushaf: saved.autoFollowMushaf ?? true,
+      hasVerifiedSurahTimestamps: reciter.qdcRecitationId !== null,
+      localLibraryReady: localReady,
+    };
+    this.resumeSeekTargetSec = saved.currentTimeSec || null;
+    this.emit();
+    return saved;
+  }
+
+  private persistState(force = false) {
+    const now = Date.now();
+    if (!force && now - this.lastPersistAt < 2000) return;
+    this.lastPersistAt = now;
+    const payload: PersistedPlayerState = {
+      reciterId: this.state.reciter.id,
+      surahNumber: this.state.surahNumber,
+      ayahNumber: this.state.ayahNumber,
+      pageNumber: this.state.pageNumber,
+      currentTimeSec: this.state.currentTimeSec,
+      playbackMode: this.state.playbackMode,
+      rangeStartPage: this.state.rangeStartPage,
+      rangeEndPage: this.state.rangeEndPage,
+      repeatCount: this.state.repeatCount,
+      playbackRate: this.state.playbackRate,
+      autoFollowMushaf: this.state.autoFollowMushaf,
+      updatedAt: now,
+    };
+    void setKV('playerState', payload);
+  }
+
+  private async resolvePlayableSrc(url: string): Promise<{ src: string; fromCache: boolean }> {
+    if (this.activeObjectUrl) {
+      URL.revokeObjectURL(this.activeObjectUrl);
+      this.activeObjectUrl = null;
+    }
+    if (url.startsWith('/audio/') || url.startsWith('/local-audio/')) {
+      return { src: url, fromCache: true };
+    }
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open('wirdi-offline-audio');
+        const hit = await cache.match(url);
+        if (hit) {
+          const blob = await hit.blob();
+          const objUrl = URL.createObjectURL(blob);
+          this.activeObjectUrl = objUrl;
+          return { src: objUrl, fromCache: true };
+        }
+      } catch {
+        // Fallback to network stream
+      }
+    }
+    return { src: url, fromCache: false };
+  }
+
+  private async loadAndPlaySource(url: string, startTimeSec = 0) {
+    if (!this.audio) return;
+    this.enableIosPlaybackSession();
+    this.triedFallbackUrl = false;
+    this.advancingSegment = false;
+    this.resumeSeekTargetSec = startTimeSec > 0 ? startTimeSec : null;
+
+    this.state = {
+      ...this.state,
+      status: 'loading',
+      errorMessage: null,
+    };
+    this.emit();
+
+    const { src, fromCache } = await this.resolvePlayableSrc(url);
+    this.state = { ...this.state, isFromOfflineCache: fromCache };
+
+    this.audio.src = src;
+    this.audio.playbackRate = this.state.playbackRate;
+    this.audio.load();
+
+    try {
+      await this.audio.play();
+      this.lastTickAt = Date.now();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر بدء التشغيل الصوتي';
+      this.state = {
+        ...this.state,
+        isPlaying: false,
+        status: 'paused',
+        errorMessage: msg.includes('interact') ? 'اضغط على زر التشغيل لبدء التلاوة' : msg,
+      };
+      this.emit();
+    }
+  }
+
+  /**
+   * Groups an ayah list into gapless local surah segments when Sheikh Mishary Alafasy's
+   * complete 114-surah offline disk library + millisecond timestamps are available.
+   */
+  private async tryBuildLocalSegments(items: AyahQueueItem[]): Promise<LocalSurahSegmentItem[] | null> {
+    if (this.state.reciter.id !== 'alafasy') return null;
+    const manifest = await probeLocalAlafasyManifest(true);
+    if (!manifest || manifest.surahCount === 0) return null;
+
+    const groups: Array<{ surah: number; startAyah: number; endAyah: number }> = [];
+    for (const item of items) {
+      const last = groups[groups.length - 1];
+      if (last && last.surah === item.surah) {
+        last.endAyah = item.ayah;
+      } else {
+        groups.push({ surah: item.surah, startAyah: item.ayah, endAyah: item.ayah });
+      }
+    }
+
+    const segments: LocalSurahSegmentItem[] = [];
+    for (const g of groups) {
+      if (!isSurahInDiskLibrary('alafasy', g.surah)) return null;
+      const ts = await getLocalAlafasySurahTimestamps(g.surah);
+      if (!ts || ts.length === 0) return null;
+
+      const startEntry = ts.find((t) => t.verseKey === `${g.surah}:${g.startAyah}`);
+      const endEntry = ts.find((t) => t.verseKey === `${g.surah}:${g.endAyah}`);
+      if (!startEntry || !endEntry) return null;
+
+      segments.push({
+        surah: g.surah,
+        startAyah: g.startAyah,
+        endAyah: g.endAyah,
+        startMs: startEntry.timestampFrom,
+        endMs: endEntry.timestampTo,
+        timestamps: ts,
+      });
+    }
+    return segments;
+  }
+
+  private async playCurrentLocalSegment() {
+    const seg = this.localSegmentQueue[this.localSegmentIndex];
+    if (!seg) return;
+
+    this.timestamps = seg.timestamps;
+    this.activeSegmentEndSec = seg.endMs / 1000;
+    const startPage = getPageForAyah(seg.surah, seg.startAyah);
+
+    this.state = {
+      ...this.state,
+      surahNumber: seg.surah,
+      ayahNumber: seg.startAyah,
+      pageNumber: startPage,
+      activeVerseKey: `${seg.surah}:${seg.startAyah}`,
+      activeWordPosition: null,
+      queueIndex: this.localSegmentIndex,
+      queueLength: this.localSegmentQueue.length,
+      hasVerifiedSurahTimestamps: true,
+      localLibraryReady: true,
+    };
+    this.emit();
+
+    const localUrl = getLocalDiskSurahUrl('alafasy', seg.surah);
+    await this.loadAndPlaySource(localUrl, seg.startMs / 1000);
+    this.updateMediaSession();
+    this.persistState(true);
+  }
+
+  /** Play full Surah (uses local 114-surah library for Mishary when installed, else QDC / MP3Quran) */
+  public async playSurah(
+    surahNumber: number,
+    options?: { startAyah?: number; startTimeSec?: number; mode?: 'surah' | 'continuous' },
+  ) {
+    const mode = options?.mode ?? 'surah';
+    const surah = getSurahInfo(surahNumber);
+    const startAyah = options?.startAyah ?? 1;
+    const page = getPageForAyah(surah.number, startAyah);
+
+    this.queue = [];
+    this.queueIndex = 0;
+    this.localSegmentQueue = [];
+    this.localSegmentIndex = 0;
+    this.activeSegmentEndSec = null;
+    this.timestamps = [];
+
+    let targetUrl = getPrimarySurahAudioUrl(this.state.reciter, surah.number);
+    let seekSec = options?.startTimeSec ?? 0;
+    let hasTimestamps = false;
+
+    // Prefer Mishary Alafasy's complete local offline disk library when available!
+    await probeLocalAlafasyManifest();
+    if (isSurahInDiskLibrary(this.state.reciter.id, surah.number)) {
+      targetUrl = getLocalDiskSurahUrl(this.state.reciter.id, surah.number);
+      const localTs = await getLocalAlafasySurahTimestamps(surah.number);
+      if (localTs && localTs.length > 0) {
+        this.timestamps = localTs;
+        hasTimestamps = true;
+        if (startAyah > 1 && seekSec === 0) {
+          const ts = localTs.find((t) => t.verseKey === `${surah.number}:${startAyah}`);
+          if (ts) seekSec = ts.timestampFrom / 1000;
+        }
+      }
+    } else if (this.state.reciter.qdcRecitationId !== null) {
+      const meta = await getChapterAudioMeta(this.state.reciter.id, surah.number);
+      if (meta && meta.timestamps.length > 0) {
+        this.timestamps = meta.timestamps;
+        targetUrl = meta.audioUrl;
+        hasTimestamps = true;
+        if (startAyah > 1 && seekSec === 0) {
+          const ts = meta.timestamps.find((t) => t.verseKey === `${surah.number}:${startAyah}`);
+          if (ts) seekSec = ts.timestampFrom / 1000;
+        }
+      }
+    }
+
+    this.state = {
+      ...this.state,
+      playbackMode: mode,
+      surahNumber: surah.number,
+      ayahNumber: startAyah,
+      pageNumber: page,
+      activeVerseKey: `${surah.number}:${startAyah}`,
+      activeWordPosition: null,
+      currentRepeatIteration: 1,
+      queueIndex: 0,
+      queueLength: 0,
+      hasVerifiedSurahTimestamps: hasTimestamps,
+    };
+    this.emit();
+    await this.loadAndPlaySource(targetUrl, seekSec);
+    this.updateMediaSession();
+    this.persistState(true);
+  }
+
+  private async playAyahSequence(
+    items: AyahQueueItem[],
+    mode: 'ayah' | 'page' | 'range',
+    rangeMeta?: { startPage: number; endPage: number },
+    startVerseKey?: string,
+  ) {
+    if (items.length === 0) return;
+
+    let startIdx = 0;
+    if (startVerseKey) {
+      const found = items.findIndex((i) => i.verseKey === startVerseKey);
+      if (found >= 0) startIdx = found;
+    }
+
+    const slicedItems = items.slice(startIdx);
+    const first = slicedItems[0];
+
+    // Prefer gapless local Mishary Alafasy 114-surah disk library + millisecond timestamps!
+    const localSegments = await this.tryBuildLocalSegments(slicedItems);
+    if (localSegments && localSegments.length > 0) {
+      this.queue = [];
+      this.queueIndex = 0;
+      this.localSegmentQueue = localSegments;
+      this.localSegmentIndex = 0;
+      this.state = {
+        ...this.state,
+        playbackMode: mode,
+        rangeStartPage: rangeMeta?.startPage ?? first.page,
+        rangeEndPage: rangeMeta?.endPage ?? first.page,
+        currentRepeatIteration: 1,
+      };
+      await this.playCurrentLocalSegment();
+      return;
+    }
+
+    // Standard EveryAyah verse-by-verse queue for other reciters or remote browser sessions
+    this.localSegmentQueue = [];
+    this.localSegmentIndex = 0;
+    this.activeSegmentEndSec = null;
+    this.timestamps = [];
+    this.queue = items;
+    this.queueIndex = startIdx;
+
+    this.state = {
+      ...this.state,
+      playbackMode: mode,
+      rangeStartPage: rangeMeta?.startPage ?? first.page,
+      rangeEndPage: rangeMeta?.endPage ?? first.page,
+      surahNumber: first.surah,
+      ayahNumber: first.ayah,
+      pageNumber: first.page,
+      activeVerseKey: first.verseKey,
+      activeWordPosition: null,
+      currentRepeatIteration: 1,
+      queueIndex: startIdx,
+      queueLength: items.length,
+      hasVerifiedSurahTimestamps: false,
+    };
+    this.emit();
+    await this.playCurrentQueueItem();
+  }
+
+  /** Play an exact Ayah */
+  public async playAyah(surahNumber: number, ayahNumber: number) {
+    const page = getPageForAyah(surahNumber, ayahNumber);
+    await this.playAyahSequence(
+      [{ surah: surahNumber, ayah: ayahNumber, verseKey: `${surahNumber}:${ayahNumber}`, page }],
+      'ayah',
+      { startPage: page, endPage: page },
+    );
+  }
+
+  /** Play every Ayah on a specific Madani Mushaf page in exact order */
+  public async playPage(pageNumber: number, startVerseKey?: string) {
+    const items = getAyahKeysForPage(pageNumber).map((k) => ({ ...k, page: pageNumber }));
+    await this.playAyahSequence(items, 'page', { startPage: pageNumber, endPage: pageNumber }, startVerseKey);
+  }
+
+  /** Play an exact Madani Mushaf segment: 1 (نصف حزب), 2 (حزب), 3 (حزب ونصف), or 4 (جزء) */
+  public async playHalfHizb(
+    startHalfHizb: number,
+    spanHalfHizbs: DailyHalfHizbSpan = 1,
+    startVerseKey?: string,
+  ) {
+    const meta = getHalfHizbRangeMeta(startHalfHizb, spanHalfHizbs);
+    const items = getAyahKeysForHalfHizbRange(meta.startHalfHizb, spanHalfHizbs);
+    await this.playAyahSequence(
+      items,
+      'range',
+      { startPage: meta.startPage, endPage: meta.endPage },
+      startVerseKey,
+    );
+  }
+
+  /** Play a multi-page passage */
+  public async playPageRange(startPage: number, endPage: number, startVerseKey?: string) {
+    const items = getAyahKeysForPageRange(startPage, endPage);
+    await this.playAyahSequence(
+      items,
+      'range',
+      { startPage: Math.min(startPage, endPage), endPage: Math.max(startPage, endPage) },
+      startVerseKey,
+    );
+  }
+
+  private async playCurrentQueueItem() {
+    const item = this.queue[this.queueIndex];
+    if (!item) return;
+    this.state = {
+      ...this.state,
+      surahNumber: item.surah,
+      ayahNumber: item.ayah,
+      pageNumber: item.page,
+      activeVerseKey: item.verseKey,
+      activeWordPosition: null,
+      queueIndex: this.queueIndex,
+      queueLength: this.queue.length,
+    };
+    this.emit();
+    const url = getAyahAudioUrl(this.state.reciter, item.surah, item.ayah);
+    await this.loadAndPlaySource(url, 0);
+    this.updateMediaSession();
+    this.persistState(true);
+  }
+
+  /** Seamless Reciter Switch without losing exact Surah/Ayah/Page position */
+  public async switchReciter(newReciterId: string) {
+    const nextReciter = getReciterById(newReciterId);
+    if (nextReciter.id === this.state.reciter.id) return;
+
+    const wasPlaying = this.state.isPlaying;
+    const {
+      playbackMode,
+      surahNumber,
+      ayahNumber,
+      pageNumber,
+      activeVerseKey,
+      rangeStartPage,
+      rangeEndPage,
+    } = this.state;
+
+    this.state = {
+      ...this.state,
+      reciter: nextReciter,
+      hasVerifiedSurahTimestamps: nextReciter.qdcRecitationId !== null,
+    };
+    this.emit();
+    this.persistState(true);
+
+    if (!wasPlaying && this.state.status === 'idle') return;
+
+    if (playbackMode === 'surah' || playbackMode === 'continuous') {
+      await this.playSurah(surahNumber, { startAyah: ayahNumber, mode: playbackMode });
+    } else if (playbackMode === 'ayah') {
+      await this.playAyah(surahNumber, ayahNumber);
+    } else if (playbackMode === 'page') {
+      await this.playPage(pageNumber, activeVerseKey ?? undefined);
+    } else if (playbackMode === 'range') {
+      await this.playPageRange(rangeStartPage, rangeEndPage, activeVerseKey ?? undefined);
+    }
+
+    if (!wasPlaying) this.pause();
+  }
+
+  public async resume() {
+    if (!this.audio) return;
+    this.enableIosPlaybackSession();
+
+    if (!this.audio.src) {
+      const { playbackMode, surahNumber, ayahNumber, pageNumber, currentTimeSec, rangeStartPage, rangeEndPage } =
+        this.state;
+      if (playbackMode === 'surah' || playbackMode === 'continuous') {
+        await this.playSurah(surahNumber, { startAyah: ayahNumber, startTimeSec: currentTimeSec, mode: playbackMode });
+      } else if (playbackMode === 'ayah') {
+        await this.playAyah(surahNumber, ayahNumber);
+      } else if (playbackMode === 'range') {
+        await this.playPageRange(rangeStartPage, rangeEndPage, `${surahNumber}:${ayahNumber}`);
+      } else {
+        await this.playPage(pageNumber, `${surahNumber}:${ayahNumber}`);
+      }
+      return;
+    }
+
+    try {
+      await this.audio.play();
+      this.lastTickAt = Date.now();
+    } catch (err) {
+      this.state = {
+        ...this.state,
+        status: 'error',
+        errorMessage: err instanceof Error ? err.message : 'تعذر استئناف التشغيل',
+      };
+      this.emit();
+    }
+  }
+
+  public pause() {
+    this.audio?.pause();
+    this.persistState(true);
+  }
+
+  public async togglePlayPause() {
+    if (this.state.isPlaying) {
+      this.pause();
+    } else {
+      await this.resume();
+    }
+  }
+
+  public seekTo(seconds: number) {
+    if (!this.audio || !Number.isFinite(seconds)) return;
+    const clamped = Math.max(0, Math.min(this.audio.duration || seconds, seconds));
+    if (this.audio.readyState >= 1) {
+      this.audio.currentTime = clamped;
+    } else {
+      this.resumeSeekTargetSec = clamped;
+    }
+    this.state = { ...this.state, currentTimeSec: clamped };
+    this.emit();
+  }
+
+  public seekBy(deltaSec: number) {
+    this.seekTo(this.state.currentTimeSec + deltaSec);
+  }
+
+  public setPlaybackRate(rate: number) {
+    const clamped = Math.max(0.5, Math.min(2, rate));
+    if (this.audio) this.audio.playbackRate = clamped;
+    this.state = { ...this.state, playbackRate: clamped };
+    this.emit();
+    this.persistState(true);
+  }
+
+  public setRepeatCount(count: number) {
+    this.state = { ...this.state, repeatCount: Math.max(0, Math.trunc(count)), currentRepeatIteration: 1 };
+    this.emit();
+    this.persistState(true);
+  }
+
+  public setAutoFollowMushaf(enabled: boolean) {
+    this.state = { ...this.state, autoFollowMushaf: enabled };
+    this.emit();
+    this.persistState(true);
+  }
+
+  public async nextStep() {
+    if (this.localSegmentQueue.length > 0 && this.localSegmentIndex + 1 < this.localSegmentQueue.length) {
+      this.localSegmentIndex += 1;
+      await this.playCurrentLocalSegment();
+      return;
+    }
+    if (this.queue.length > 0 && this.queueIndex + 1 < this.queue.length) {
+      this.queueIndex += 1;
+      await this.playCurrentQueueItem();
+      return;
+    }
+    if (this.state.playbackMode === 'surah' || this.state.playbackMode === 'continuous') {
+      const nextSurah = this.state.surahNumber >= TOTAL_SURAHS ? 1 : this.state.surahNumber + 1;
+      await this.playSurah(nextSurah, { mode: this.state.playbackMode });
+    } else if (this.state.playbackMode === 'page') {
+      const nextPage = this.state.pageNumber >= 604 ? 1 : this.state.pageNumber + 1;
+      await this.playPage(nextPage);
+    }
+  }
+
+  public async prevStep() {
+    if (this.localSegmentQueue.length > 0 && this.localSegmentIndex > 0) {
+      this.localSegmentIndex -= 1;
+      await this.playCurrentLocalSegment();
+      return;
+    }
+    if (this.queue.length > 0 && this.queueIndex > 0) {
+      this.queueIndex -= 1;
+      await this.playCurrentQueueItem();
+      return;
+    }
+    if (this.state.playbackMode === 'surah' || this.state.playbackMode === 'continuous') {
+      const prevSurah = this.state.surahNumber <= 1 ? TOTAL_SURAHS : this.state.surahNumber - 1;
+      await this.playSurah(prevSurah, { mode: this.state.playbackMode });
+    } else if (this.state.playbackMode === 'page') {
+      const prevPage = this.state.pageNumber <= 1 ? 604 : this.state.pageNumber - 1;
+      await this.playPage(prevPage);
+    }
+  }
+
+  // ---- HTMLAudioElement Event Handlers ----
+
+  private handleLoadedMetadata = () => {
+    if (!this.audio) return;
+    if (this.resumeSeekTargetSec !== null && this.resumeSeekTargetSec > 0) {
+      const safeTarget = Math.min(this.resumeSeekTargetSec, Math.max(0, (this.audio.duration || 0) - 0.5));
+      this.audio.currentTime = safeTarget;
+      this.resumeSeekTargetSec = null;
+    }
+    this.state = {
+      ...this.state,
+      durationSec: Number.isFinite(this.audio.duration) ? this.audio.duration : 0,
+    };
+    this.emit();
+  };
+
+  private handleTimeUpdate = () => {
+    if (!this.audio) return;
+    const now = Date.now();
+    let deltaListen = 0;
+    if (this.state.isPlaying && this.lastTickAt > 0) {
+      const dt = (now - this.lastTickAt) / 1000;
+      if (dt > 0 && dt < 5) deltaListen = dt;
+    }
+    this.lastTickAt = now;
+
+    const currentSec = this.audio.currentTime || 0;
+    const currentMs = currentSec * 1000;
+
+    // Exact end-of-segment check when playing local Mishary surah slice (Ayah / Page / Half-Hizb / Juz)
+    if (
+      this.activeSegmentEndSec !== null &&
+      !this.advancingSegment &&
+      currentSec >= this.activeSegmentEndSec - 0.08
+    ) {
+      this.advancingSegment = true;
+      void this.handleLocalSegmentComplete();
+      return;
+    }
+
+    let activeVerseKey = this.state.activeVerseKey;
+    let activeWordPosition = this.state.activeWordPosition;
+    let ayahNumber = this.state.ayahNumber;
+    let pageNumber = this.state.pageNumber;
+
+    if (this.timestamps.length > 0) {
+      const match = this.timestamps.find((t) => currentMs >= t.timestampFrom && currentMs <= t.timestampTo);
+      if (match) {
+        activeVerseKey = match.verseKey;
+        const [sStr, aStr] = match.verseKey.split(':');
+        ayahNumber = Number(aStr);
+        pageNumber = getPageForAyah(Number(sStr), ayahNumber);
+
+        const seg = match.segments.find((s) => s.length >= 3 && currentMs >= s[1] && currentMs <= s[2]);
+        activeWordPosition = seg ? seg[0] : null;
+      }
+    }
+
+    this.state = {
+      ...this.state,
+      currentTimeSec: currentSec,
+      durationSec: Number.isFinite(this.audio.duration) ? this.audio.duration : this.state.durationSec,
+      activeVerseKey,
+      activeWordPosition,
+      ayahNumber,
+      pageNumber,
+      listeningSecondsThisSession: this.state.listeningSecondsThisSession + deltaListen,
+    };
+    this.emit();
+    this.persistState(false);
+  };
+
+  private async handleLocalSegmentComplete() {
+    const { repeatCount, currentRepeatIteration } = this.state;
+    if (this.localSegmentIndex + 1 < this.localSegmentQueue.length) {
+      this.localSegmentIndex += 1;
+      await this.playCurrentLocalSegment();
+      return;
+    }
+    if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
+      this.localSegmentIndex = 0;
+      this.state = { ...this.state, currentRepeatIteration: currentRepeatIteration + 1 };
+      await this.playCurrentLocalSegment();
+      return;
+    }
+    this.audio?.pause();
+    this.state = { ...this.state, isPlaying: false, status: 'paused', currentRepeatIteration: 1 };
+    this.emit();
+    this.updateMediaSession();
+    this.persistState(true);
+  }
+
+  private handleEnded = async () => {
+    if (this.localSegmentQueue.length > 0) {
+      if (!this.advancingSegment) {
+        this.advancingSegment = true;
+        await this.handleLocalSegmentComplete();
+      }
+      return;
+    }
+
+    const { playbackMode, repeatCount, currentRepeatIteration } = this.state;
+
+    if (this.queue.length > 0) {
+      if (this.queueIndex + 1 < this.queue.length) {
+        this.queueIndex += 1;
+        await this.playCurrentQueueItem();
+        return;
+      }
+      if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
+        this.queueIndex = 0;
+        this.state = { ...this.state, currentRepeatIteration: currentRepeatIteration + 1 };
+        await this.playCurrentQueueItem();
+        return;
+      }
+      this.state = { ...this.state, isPlaying: false, status: 'paused', currentRepeatIteration: 1 };
+      this.emit();
+      this.updateMediaSession();
+      this.persistState(true);
+      return;
+    }
+
+    if (playbackMode === 'continuous') {
+      const nextSurah = this.state.surahNumber >= TOTAL_SURAHS ? 1 : this.state.surahNumber + 1;
+      await this.playSurah(nextSurah, { mode: 'continuous' });
+      return;
+    }
+
+    if (playbackMode === 'surah') {
+      if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
+        this.state = { ...this.state, currentRepeatIteration: currentRepeatIteration + 1 };
+        this.seekTo(0);
+        await this.resume();
+        return;
+      }
+    }
+
+    this.state = { ...this.state, isPlaying: false, status: 'paused', currentRepeatIteration: 1 };
+    this.emit();
+    this.updateMediaSession();
+    this.persistState(true);
+  };
+
+  private handlePlaying = () => {
+    this.lastTickAt = Date.now();
+    this.state = { ...this.state, isPlaying: true, status: 'playing', errorMessage: null };
+    this.emit();
+    this.updateMediaSession();
+  };
+
+  private handlePause = () => {
+    this.state = { ...this.state, isPlaying: false, status: 'paused' };
+    this.emit();
+    this.updateMediaSession();
+  };
+
+  private handleWaiting = () => {
+    this.state = { ...this.state, status: navigator.onLine ? 'loading' : 'offline' };
+    this.emit();
+  };
+
+  private handleError = async () => {
+    if (!navigator.onLine) {
+      this.state = {
+        ...this.state,
+        isPlaying: false,
+        status: 'offline',
+        errorMessage: 'انقطع الاتصال بالإنترنت. المقاطع المحفوظة محلياً فقط تعمل دون شبكة.',
+      };
+      this.emit();
+      return;
+    }
+
+    if (
+      !this.triedFallbackUrl &&
+      (this.state.playbackMode === 'surah' || this.state.playbackMode === 'continuous')
+    ) {
+      this.triedFallbackUrl = true;
+      const fallbackUrl = getFallbackSurahAudioUrl(this.state.reciter, this.state.surahNumber);
+      this.state = {
+        ...this.state,
+        status: 'reconnecting',
+        errorMessage: 'جارٍ التحويل للخادم الصوتي البديل...',
+      };
+      this.emit();
+      await this.loadAndPlaySource(fallbackUrl, this.state.currentTimeSec);
+      return;
+    }
+
+    this.state = {
+      ...this.state,
+      isPlaying: false,
+      status: 'error',
+      errorMessage: 'تعذر تحميل المقطع الصوتي حالياً. جرّب إعادة المحاولة.',
+    };
+    this.emit();
+  };
+
+  private handleOffline = () => {
+    this.state = {
+      ...this.state,
+      status: this.state.isFromOfflineCache ? this.state.status : 'offline',
+      errorMessage: this.state.isFromOfflineCache
+        ? null
+        : 'أنت غير متصل حالياً — المكتبة المحلية تعمل دون إنترنت.',
+    };
+    this.emit();
+  };
+
+  private handleOnline = () => {
+    if (this.state.status === 'offline' || this.state.status === 'reconnecting') {
+      this.state = { ...this.state, status: 'reconnecting', errorMessage: 'عادت الشبكة — جارٍ استكمال التلاوة...' };
+      this.emit();
+      void this.resume();
+    }
+  };
+
+  private handleBeforeUnload = () => {
+    this.persistState(true);
+  };
+}
+
+export const audioEngine = new SmartQuranAudioEngine();

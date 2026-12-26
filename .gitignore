@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vercel/
+local-audio/
+public/audio/mishary-alafasy/*.mp3
+public/audio/mishary-alafasy/*.part
+public/audio/mishary-alafasy/timestamps.json
+.env
+.env.local

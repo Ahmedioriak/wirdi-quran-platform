@@ -1,0 +1,232 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_RECITER_ID,
+  getAyahAudioUrl,
+  getFallbackSurahAudioUrl,
+  getPrimarySurahAudioUrl,
+  getReciterById,
+  RECITERS,
+} from '../src/data/reciters';
+import {
+  ALL_SURAHS,
+  getAyahKeysForPage,
+  getPageStructuralMeta,
+  normalizeArabicForSearch,
+  TOTAL_PAGES,
+  TOTAL_SURAHS,
+} from '../src/data/quranMeta';
+import { verifyMushafPageData } from '../src/services/mushafVerifier';
+import {
+  calculatePeriodStats,
+  computeNextReview,
+  CORE_MILESTONE_DAYS,
+  createInitialSrsCard,
+  STUDY_MODES,
+} from '../src/services/spacedRepetition';
+import {
+  buildContinuousSchedule,
+  createDefaultContinuousPlan,
+  DAILY_UNIT_OPTIONS,
+  getDueReviewSegmentsForDay,
+  getSegmentForDayIndex,
+  HALF_HIZB_REPEAT_SCHEDULE,
+} from '../src/services/continuousPlan';
+import type { MushafPageRecord } from '../src/db/wirdiDb';
+
+describe('Reciters Catalog & Smart Audio URLs', () => {
+  it('defaults to Sheikh Mishary Rashid Alafasy and includes all 10 required reciters', () => {
+    expect(DEFAULT_RECITER_ID).toBe('alafasy');
+    expect(RECITERS).toHaveLength(10);
+    const defaultReciter = getReciterById(DEFAULT_RECITER_ID);
+    expect(defaultReciter.nameAr).toContain('مشاري');
+    expect(defaultReciter.qdcRecitationId).toBe(7);
+  });
+
+  it('constructs valid primary, fallback, and EveryAyah URLs for every reciter', () => {
+    for (const r of RECITERS) {
+      const primary = getPrimarySurahAudioUrl(r, 1);
+      const fallback = getFallbackSurahAudioUrl(r, 114);
+      const ayah = getAyahAudioUrl(r, 2, 255);
+      expect(primary).toMatch(/^https:\/\/.*\.mp3$/);
+      expect(fallback).toMatch(/^https:\/\/cdn\.mp3quran\.net\/audio\/.*\/114\.mp3$/);
+      expect(ayah).toMatch(/^https:\/\/everyayah\.com\/data\/.*\/002255\.mp3$/);
+    }
+  });
+});
+
+describe('Madani Mushaf Structural Metadata (quran-meta/hafs)', () => {
+  it('covers all 114 surahs and 604 pages accurately', () => {
+    expect(ALL_SURAHS).toHaveLength(TOTAL_SURAHS);
+    expect(TOTAL_PAGES).toBe(604);
+
+    const p1 = getPageStructuralMeta(1);
+    expect(p1.firstVerseKey).toBe('1:1');
+    expect(p1.lastVerseKey).toBe('1:7');
+    expect(p1.expectedAyahCount).toBe(7);
+
+    const p604 = getPageStructuralMeta(604);
+    expect(p604.firstVerseKey).toBe('112:1');
+    expect(p604.lastVerseKey).toBe('114:6');
+    expect(p604.juzNumber).toBe(30);
+    expect(getAyahKeysForPage(1)).toHaveLength(7);
+  });
+
+  it('normalizes Arabic text properly for search', () => {
+    expect(normalizeArabicForSearch('بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ')).toBe('بسم الله الرحمن الرحيم');
+  });
+});
+
+describe('Internal Mushaf Text & Page Verification Engine (Publish Gate)', () => {
+  const validPage1: MushafPageRecord = {
+    pageNumber: 1,
+    juzNumber: 1,
+    hizbNumber: 1,
+    rubElHizbNumber: 1,
+    lineCount: 7,
+    fetchedAt: Date.now(),
+    source: 'quran.com-v4',
+    verses: [
+      { verseKey: '1:1', surahNumber: 1, ayahNumber: 1, pageNumber: 1, juzNumber: 1, hizbNumber: 1, rubElHizbNumber: 1, textUthmani: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ', words: [
+        { id: 1, position: 1, charTypeName: 'word', textUthmani: 'بِسْمِ', codeV1: '', codeV2: '', lineNumber: 2, pageNumber: 1 },
+        { id: 2, position: 2, charTypeName: 'word', textUthmani: 'ٱللَّهِ', codeV1: '', codeV2: '', lineNumber: 2, pageNumber: 1 },
+        { id: 3, position: 3, charTypeName: 'word', textUthmani: 'ٱلرَّحْمَـٰنِ', codeV1: '', codeV2: '', lineNumber: 2, pageNumber: 1 },
+        { id: 4, position: 4, charTypeName: 'word', textUthmani: 'ٱلرَّحِيمِ', codeV1: '', codeV2: '', lineNumber: 2, pageNumber: 1 },
+        { id: 5, position: 5, charTypeName: 'end', textUthmani: '١', codeV1: '', codeV2: '', lineNumber: 2, pageNumber: 1 },
+      ] },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        verseKey: `1:${i + 2}`,
+        surahNumber: 1,
+        ayahNumber: i + 2,
+        pageNumber: 1,
+        juzNumber: 1,
+        hizbNumber: 1,
+        rubElHizbNumber: 1,
+        textUthmani: 'ٱلْحَمْدُ لِلَّهِ',
+        words: [
+          { id: 10 + i * 3, position: 1, charTypeName: 'word', textUthmani: 'ٱلْحَمْدُ', codeV1: '', codeV2: '', lineNumber: 3 + i, pageNumber: 1 },
+          { id: 11 + i * 3, position: 2, charTypeName: 'word', textUthmani: 'لِلَّهِ', codeV1: '', codeV2: '', lineNumber: 3 + i, pageNumber: 1 },
+          { id: 12 + i * 3, position: 3, charTypeName: 'end', textUthmani: String(i + 2), codeV1: '', codeV2: '', lineNumber: 3 + i, pageNumber: 1 },
+        ],
+      })),
+    ],
+  };
+
+  it('passes publish gate when boundaries, line count, word order, and end markers match', () => {
+    const report = verifyMushafPageData(validPage1, null);
+    expect(report.publishGatePassed).toBe(true);
+    expect(report.issues.filter((i) => i.severity === 'critical')).toHaveLength(0);
+  });
+
+  it('BLOCKS publishing when a word is altered or a verse is missing', () => {
+    const corrupted: MushafPageRecord = {
+      ...validPage1,
+      verses: validPage1.verses.slice(0, 6), // missing 1:7
+    };
+    const report = verifyMushafPageData(corrupted, null);
+    expect(report.publishGatePassed).toBe(false);
+    expect(report.issues.some((i) => i.category === 'page_boundaries' && i.severity === 'critical')).toBe(true);
+  });
+});
+
+describe('Hybrid Spaced Repetition Engine (ts-fsrs + 1-2-4-7-14-30 + 5 Modes)', () => {
+  it('supports all 5 required learning modes and core milestone backbone', () => {
+    expect(STUDY_MODES).toHaveLength(5);
+    expect([...CORE_MILESTONE_DAYS]).toEqual([1, 2, 4, 7, 14, 30]);
+  });
+
+  it('advances active recitation along 1 -> 2 -> 4 -> 7 -> 14 -> 30 while keeping background listening conservative', () => {
+    const baseDate = new Date('2026-12-26T10:00:00Z');
+    let card = createInitialSrsCard(1, baseDate);
+
+    // Background listening should NOT skip milestones on its own
+    const afterBg = computeNextReview(card, 'background_listen', 'good', baseDate);
+    expect(afterBg.milestoneIndex).toBe(0);
+
+    // Mushaf follow / actual recitation with 'good' advances through core milestones
+    const seenIntervals: number[] = [];
+    for (let step = 0; step < 5; step++) {
+      card = computeNextReview(card, 'mushaf_follow', 'good', new Date(baseDate.getTime() + step * 86_400_000));
+      seenIntervals.push(card.nextIntervalDays);
+    }
+    expect(seenIntervals).toEqual([2, 4, 7, 14, 30]);
+  });
+
+  it('flags weak passages on lapse and computes weekly/monthly statistics', () => {
+    const now = new Date('2026-12-26T10:00:00Z');
+    const card = createInitialSrsCard(42, now);
+    const lapsed = computeNextReview(card, 'actual_recitation', 'again', now);
+    expect(lapsed.weakScore).toBeGreaterThanOrEqual(30);
+    expect(lapsed.nextIntervalDays).toBe(1);
+    expect(lapsed.lapses).toBe(1);
+
+    const stats = calculatePeriodStats(
+      [
+        { pageNumber: 1, surahNumber: 1, mode: 'actual_recitation', grade: 'good', durationSec: 300, reciterId: 'alafasy', timestamp: now.getTime() },
+        { pageNumber: 2, surahNumber: 2, mode: 'background_listen', grade: 'good', durationSec: 600, reciterId: 'alafasy', timestamp: now.getTime() - 86_400_000 },
+      ],
+      7,
+      now,
+    );
+    expect(stats.totalSessions).toBe(2);
+    expect(stats.totalMinutes).toBe(15);
+    expect(stats.uniquePagesReviewed).toBe(2);
+    expect(stats.recitationSessions).toBe(1);
+    expect(stats.listeningSessions).toBe(1);
+  });
+});
+
+describe('Continuous 7-Listen Plan with 4 Selectable Daily Units (نصف حزب / حزب / حزب ونصف / جزء)', () => {
+  it('distributes exactly 7 listens over 30 days and matches the 7-day review pattern', () => {
+    const totalListens = HALF_HIZB_REPEAT_SCHEDULE.reduce((sum, s) => sum + s.listensRequired, 0);
+    expect(totalListens).toBe(7);
+    expect(DAILY_UNIT_OPTIONS.map((o) => o.spanHalfHizbs)).toEqual([1, 2, 3, 4]);
+
+    // Day 1 (index 0): no prior reviews
+    expect(getDueReviewSegmentsForDay(0, 1)).toHaveLength(0);
+    // Day 2 (index 1): segment A (hh 1) due on Day 2
+    expect(getDueReviewSegmentsForDay(1, 1).map((r) => r.segment.startHalfHizb)).toEqual([1]);
+    // Day 7 (index 6): F (hh 6, Day 2), D (hh 4, Day 4), A (hh 1, Day 7)
+    expect(getDueReviewSegmentsForDay(6, 1).map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([
+      [6, 2],
+      [4, 4],
+      [1, 7],
+    ]);
+    // Day 30 (index 29): segment A reaches Day 30 (7th listen!)
+    expect(
+      getDueReviewSegmentsForDay(29, 1).some((r) => r.segment.startHalfHizb === 1 && r.stageDayNumber === 30),
+    ).toBe(true);
+  });
+
+  it('supports نصف حزب (1), حزب (2), حزب ونصف (3), and جزء (4) per day and wraps Khatma seamlessly', () => {
+    const now = new Date('2026-12-26T10:00:00Z');
+    // 1 Juz per day (4 half-hizbs): Day 0 -> Juz 1 (pages 1..21), Day 30 -> Khatma #2 starts at Juz 1!
+    const juzPlan = { ...createDefaultContinuousPlan(now), dailyHalfHizbs: 4 as const };
+    const juzSched = buildContinuousSchedule({
+      plan: juzPlan,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      now,
+    });
+    expect(juzSched.todaySegment.startPage).toBe(1);
+    expect(juzSched.todaySegment.endPage).toBe(21);
+    expect(juzSched.todaySegment.shortCodeAr).toBe('جزء 1');
+    expect(juzSched.dailySlotTasks.map((t) => t.slotId)).toEqual([
+      'after_fajr',
+      'during_work',
+      'after_dhuhr',
+      'evening',
+    ]);
+
+    const juzCycle2 = getSegmentForDayIndex(30, 4, 1);
+    expect(juzCycle2.khatmaCycle).toBe(2);
+    expect(juzCycle2.segment.startHalfHizb).toBe(1);
+
+    // 1 Hizb per day (2 half-hizbs): Day 60 -> Khatma #2
+    expect(getSegmentForDayIndex(60, 2, 1).khatmaCycle).toBe(2);
+    // 1.5 Hizb per day (3 half-hizbs): Day 40 -> Khatma #2
+    expect(getSegmentForDayIndex(40, 3, 1).khatmaCycle).toBe(2);
+    // 0.5 Hizb per day (1 half-hizb): Day 120 -> Khatma #2
+    expect(getSegmentForDayIndex(120, 1, 1).khatmaCycle).toBe(2);
+  });
+});

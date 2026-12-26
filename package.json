@@ -1,0 +1,36 @@
+{
+  "name": "wirdi-quran-platform",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "وِردي — منصة قرآن كريم متكاملة بمصحف المدينة الأصلي، تلاوة مشاري العفاسي و10 قراء، ومُحرك تكرار متباعد هجين.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "verify:reciters": "node scripts/verify-reciters.mjs",
+    "verify:mushaf": "node scripts/verify-mushaf.mjs",
+    "download:alafasy": "node scripts/download-alafasy-library.mjs",
+    "organize:alafasy": "node scripts/organize-mishary-audio.mjs"
+  },
+  "dependencies": {
+    "dexie": "^4.4.7",
+    "lucide-react": "^1.96.0",
+    "quran-meta": "^7.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "ts-fsrs": "^6.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.2",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}
