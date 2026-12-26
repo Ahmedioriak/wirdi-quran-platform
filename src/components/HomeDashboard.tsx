@@ -21,7 +21,9 @@ import {
   DEFAULT_CONTINUOUS_PLAN,
   getAllPlanData,
   markDailySlotCompleted,
+  resetPlanToBeginning,
   setDailyUnitPace,
+  stepBackToPreviousHalfHizbDay,
   type ContinuousPlanConfig,
   type DailySlotId,
   type DailySlotTask,
@@ -135,6 +137,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     onPlanMutated();
   };
 
+  const handlePrevSegment = async () => {
+    const updated = await stepBackToPreviousHalfHizbDay(plan);
+    setPlan(updated);
+    onPlanMutated();
+  };
+
+  const handleResetToHizb1 = async () => {
+    const updated = await resetPlanToBeginning(plan);
+    setPlan(updated);
+    onOpenMushafPage(1, false);
+    onPlanMutated();
+  };
+
   return (
     <section className="mx-auto mb-4 max-w-3xl space-y-3">
       {/* 1. Ultra-Simple Hero Card */}
@@ -221,17 +236,37 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
       {/* 2. Ultra-Clean Daily Checklist (Compact 1-line rows) */}
       <div className="rounded-3xl border border-[#d9c59a] bg-white p-3.5 shadow-xs sm:p-4">
-        <div className="mb-2.5 flex items-center justify-between">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-extrabold text-[#0f2e25]">
             مهام اليوم ({schedule.dailyCompletedCount}/{schedule.dailySlotTasks.length})
           </h3>
-          <button
-            type="button"
-            onClick={() => void handleNextSegment()}
-            className="text-[11px] font-bold text-[#7a560f] hover:underline"
-          >
-            المقطع التالي ←
-          </button>
+          <div className="flex items-center gap-2 text-[11px] font-bold">
+            {schedule.dayIndex > 0 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleResetToHizb1()}
+                  className="rounded-lg bg-[#f2e8d0] px-2 py-0.5 text-[#0f2e25] hover:bg-[#e7d6ad]"
+                >
+                  العودة للحزب الأول
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handlePrevSegment()}
+                  className="text-[#5c6d66] hover:text-[#0f2e25] hover:underline"
+                >
+                  → السابق
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void handleNextSegment()}
+              className="text-[#7a560f] hover:underline"
+            >
+              التالي ←
+            </button>
+          </div>
         </div>
 
         <div className="divide-y divide-[#f2ead8]">

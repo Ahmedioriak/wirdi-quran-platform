@@ -279,7 +279,7 @@ export function buildContinuousSchedule(params: {
   const minPerListen = unitOption.estimatedMinPerListen;
 
   const elapsedCalendarDays = diffDaysBetweenKeys(params.plan.startDateKey, todayKey);
-  const dayIndex = elapsedCalendarDays + Math.max(0, params.plan.manualDayOffset);
+  const dayIndex = Math.max(0, elapsedCalendarDays + params.plan.manualDayOffset);
   const { segment: todaySegment, khatmaCycle } = getSegmentForDayIndex(
     dayIndex,
     span,
@@ -627,6 +627,39 @@ export async function advanceToNextHalfHizbDay(
     ...plan,
     manualDayOffset: plan.manualDayOffset + 1,
     updatedAt: Date.now(),
+  };
+  await saveContinuousPlan(updated);
+  return updated;
+}
+
+export async function stepBackToPreviousHalfHizbDay(
+  plan: ContinuousPlanConfig,
+  now = new Date(),
+): Promise<ContinuousPlanConfig> {
+  const elapsed = diffDaysBetweenKeys(plan.startDateKey, getDayKey(now));
+  const currentDayIndex = elapsed + plan.manualDayOffset;
+  if (currentDayIndex <= 0) {
+    return resetPlanToBeginning(plan, now);
+  }
+  const updated: ContinuousPlanConfig = {
+    ...plan,
+    manualDayOffset: plan.manualDayOffset - 1,
+    updatedAt: Date.now(),
+  };
+  await saveContinuousPlan(updated);
+  return updated;
+}
+
+export async function resetPlanToBeginning(
+  plan: ContinuousPlanConfig,
+  now = new Date(),
+): Promise<ContinuousPlanConfig> {
+  const updated: ContinuousPlanConfig = {
+    ...plan,
+    startDateKey: getDayKey(now),
+    manualDayOffset: 0,
+    startingHalfHizb: 1,
+    updatedAt: now.getTime(),
   };
   await saveContinuousPlan(updated);
   return updated;
