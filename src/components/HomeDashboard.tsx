@@ -245,43 +245,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   };
 
   return (
-    <section className="mx-auto mb-4 max-w-3xl space-y-3">
-      {/* 0. Saved Memory Strip ("ذاكرة آخر موضع وصلت إليه") */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#c8a863]/70 bg-[#fdf8ea] px-3.5 py-2.5 shadow-2xs">
-        <div className="flex min-w-0 items-center gap-2">
-          <BookmarkCheck className="h-4 w-4 shrink-0 text-[#0f2e25]" />
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-[#7a560f]">ذاكرة آخر موضع وصلت إليه (محفوظة تلقائياً):</div>
-            <div className="truncate text-xs font-extrabold text-[#0f2e25]">
-              {formatMemorySummaryAr(memory)}
-            </div>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onResumeFromMemory}
-            className="inline-flex items-center gap-1 rounded-xl bg-[#0f2e25] px-3 py-1.5 text-[11px] font-bold text-[#f6de9b] hover:bg-[#194a3c]"
-          >
-            <Play className="h-3 w-3 fill-current" />
-            <span>أكمل من هنا</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenMushafPage(memory.lastPage, false)}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#d9c59a] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0f2e25] hover:bg-[#f2e8d0]"
-          >
-            <BookOpen className="h-3 w-3" />
-            <span>ص {memory.lastPage}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 1. Ultra-Simple Hero Card */}
-      <div className="rounded-3xl border border-[#c8a863]/70 bg-gradient-to-l from-[#0f2e25] to-[#194a3c] p-4 text-white shadow-md sm:p-5">
-        {/* Clean 1-row Daily Pace Selector */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-xl bg-black/20 p-1">
+    <section className="mx-auto mb-5 max-w-3xl space-y-4">
+      {/* 1. Flagship Focal Hero Card — Restrained Luxury Hierarchy (Primary + Secondary CTA + Quiet Utility Row) */}
+      <div className="wirdi-hero-surface rounded-[24px] p-4 text-white sm:p-6">
+        {/* Top Control Row: Segmented Daily Pace + Remaining Time */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="inline-flex rounded-full bg-black/25 p-1 ring-1 ring-white/10">
             {DAILY_UNIT_OPTIONS.map((opt) => {
               const active = plan.dailyHalfHizbs === opt.spanHalfHizbs;
               return (
@@ -289,8 +258,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   key={opt.spanHalfHizbs}
                   type="button"
                   onClick={() => void handleSelectUnit(opt.spanHalfHizbs)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                    active ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-all duration-150 ${
+                    active ? 'bg-[#d9ae4e] text-[#081c16] shadow-xs' : 'text-emerald-100/80 hover:text-white'
                   }`}
                 >
                   {opt.labelAr}
@@ -299,167 +268,205 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             })}
           </div>
 
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-[#f6de9b]">
-            <Clock className="h-3.5 w-3.5" />
-            <span>متبقي اليوم: {formatShortArabicTime(schedule.dailyRemainingMin)}</span>
-          </span>
+          <div className="flex items-center gap-2">
+            <span
+              className="tabular-nums inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-[#f3dc9b]"
+              title="سلسلة الأيام المتواصلة"
+            >
+              <Flame className="h-3.5 w-3.5 text-amber-300" />
+              <span>{schedule.streakDays > 0 ? `${schedule.streakDays} يوم` : 'ابدأ سلسلتك'}</span>
+            </span>
+            <span className="tabular-nums inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-100/90">
+              <Clock className="h-3.5 w-3.5 text-[#f3dc9b]" />
+              <span>{formatShortArabicTime(schedule.dailyRemainingMin)}</span>
+            </span>
+          </div>
         </div>
 
-        {/* Today's Title + Circular Progress Ring (#5) + Single Giant Play Button */}
-        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            {/* Golden Circular Daily Completion Ring */}
-            {(() => {
-              const total = Math.max(1, schedule.dailySlotTasks.length);
-              const done = schedule.dailyCompletedCount;
-              const pct = Math.min(1, done / total);
-              const r = 22;
-              const circ = 2 * Math.PI * r;
-              const offset = circ * (1 - pct);
-              return (
-                <div className="relative flex h-14 w-14 shrink-0 items-center justify-center" title={`إنجاز اليوم: ${done} من ${total}`}>
-                  <svg className="h-14 w-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
-                    <circle cx="28" cy="28" r={r} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="5" />
-                    <circle
-                      cx="28"
-                      cy="28"
-                      r={r}
-                      fill="none"
-                      stroke="#d9ae4e"
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                      strokeDasharray={circ}
-                      strokeDashoffset={offset}
-                      className="transition-all duration-500"
-                    />
-                  </svg>
-                  <span className="absolute text-xs font-extrabold text-[#f6de9b]">
-                    {done}/{total}
-                  </span>
-                </div>
-              );
-            })()}
-
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-extrabold text-white sm:text-xl">
-                  ورد اليوم: {schedule.todaySegment.shortCodeAr}
-                </h2>
-                <span
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-extrabold text-[#f6de9b]"
-                  title="سلسلة الأيام المتواصلة"
-                >
-                  <Flame className="h-3 w-3 text-amber-300" />
-                  <span>{schedule.streakDays > 0 ? `${schedule.streakDays} يوم متواصل` : 'ابدأ سلسلتك اليوم'}</span>
+        {/* Focal Center: Golden Progress Ring + Clear Typographic Hierarchy */}
+        <div className="mt-5 flex items-center gap-4">
+          {(() => {
+            const total = Math.max(1, schedule.dailySlotTasks.length);
+            const done = schedule.dailyCompletedCount;
+            const pct = Math.min(1, done / total);
+            const r = 24;
+            const circ = 2 * Math.PI * r;
+            const offset = circ * (1 - pct);
+            return (
+              <div
+                className="relative flex h-16 w-16 shrink-0 items-center justify-center"
+                title={`إنجاز اليوم: ${done} من ${total}`}
+              >
+                <svg className="h-16 w-16 -rotate-90" viewBox="0 0 60 60" aria-hidden="true">
+                  <circle cx="30" cy="30" r={r} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="4.5" />
+                  <circle
+                    cx="30"
+                    cy="30"
+                    r={r}
+                    fill="none"
+                    stroke="#d9ae4e"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    strokeDasharray={circ}
+                    strokeDashoffset={offset}
+                    className="transition-all duration-500"
+                  />
+                </svg>
+                <span className="tabular-nums absolute text-xs font-bold text-[#f3dc9b]">
+                  {done}/{total}
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-emerald-100/85">
-                {schedule.todaySegment.surahRangeAr} • ص {schedule.todaySegment.startPage}–{schedule.todaySegment.endPage}{' '}
-                • الشيخ {audioSnap.reciter.nameAr}
-              </p>
-            </div>
+            );
+          })()}
+
+          <div className="min-w-0 flex-1">
+            <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+              ورد اليوم: {schedule.todaySegment.shortCodeAr}
+            </h2>
+            <p className="tabular-nums mt-1 text-xs font-medium text-emerald-100/80 sm:text-sm">
+              {schedule.todaySegment.surahRangeAr} • ص {schedule.todaySegment.startPage}–{schedule.todaySegment.endPage}{' '}
+              • الشيخ {audioSnap.reciter.nameAr}
+            </p>
           </div>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handlePlayToday()}
-              className="inline-flex items-center gap-2 rounded-2xl bg-[#d9ae4e] px-5 py-2.5 text-sm font-extrabold text-[#0d2820] shadow-md transition hover:bg-[#e8bf63] active:scale-98"
-            >
-              {audioSnap.isPlaying ? (
-                <>
-                  <Pause className="h-4 w-4 fill-current" />
-                  <span>إيقاف مؤقت</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4 fill-current" />
-                  <span>شغّل التلاوة الآن</span>
-                </>
-              )}
-            </button>
+        {/* Clean 2-Button Primary CTA Row */}
+        <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => void handlePlayToday()}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-[#d9ae4e] px-5 text-sm font-bold text-[#081c16] shadow-md transition-all duration-150 hover:bg-[#e5be62] active:scale-98"
+          >
+            {audioSnap.isPlaying ? (
+              <>
+                <Pause className="h-4 w-4 fill-current" />
+                <span>إيقاف التلاوة</span>
+              </>
+            ) : (
+              <>
+                <Play className="h-4 w-4 fill-current" />
+                <span>شغّل التلاوة الآن</span>
+              </>
+            )}
+          </button>
 
-            <button
-              type="button"
-              onClick={() => onOpenMushafPage(schedule.todaySegment.startPage, false)}
-              className="inline-flex items-center gap-1 rounded-2xl bg-white/12 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/20"
-              title="فتح صفحة القرآن مباشرة"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>المصحف</span>
-            </button>
+          <button
+            type="button"
+            onClick={() => onOpenMushafPage(schedule.todaySegment.startPage, false)}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 text-sm font-semibold text-white transition-all duration-150 hover:bg-white/16 active:scale-98"
+          >
+            <BookOpen className="h-4 w-4 text-[#f3dc9b]" />
+            <span>افتح المصحف (ص {schedule.todaySegment.startPage})</span>
+          </button>
+        </div>
 
+        {/* Quiet Single-Row Utility Strip below subtle hairline */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={handleRecallPause}
-              className="inline-flex items-center gap-1 rounded-2xl bg-white/12 px-3 py-2.5 text-xs font-bold text-[#f6de9b] hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/8 px-3 py-1.5 text-xs font-medium text-emerald-100 transition hover:bg-white/15 hover:text-white"
               title="أوقف القارئ وحاول إكمال الآية بنفسك"
             >
-              <EyeOff className="h-3.5 w-3.5" />
+              <EyeOff className="h-3.5 w-3.5 text-[#f3dc9b]" />
               <span>استرجاع</span>
             </button>
 
             <button
               type="button"
               onClick={() => void audioEngine.playSurah(schedule.todaySegment.firstSurah, { mode: 'continuous' })}
-              className="inline-flex items-center gap-1 rounded-2xl bg-white/12 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/8 px-3 py-1.5 text-xs font-medium text-emerald-100 transition hover:bg-white/15 hover:text-white"
               title="تشغيل متواصل للقرآن أثناء العمل"
             >
-              <Radio className="h-3.5 w-3.5" />
+              <Radio className="h-3.5 w-3.5 text-[#f3dc9b]" />
               <span>للعمل</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenDrivingMode}
-              className="inline-flex items-center gap-1 rounded-2xl bg-white/12 px-3 py-2.5 text-xs font-bold text-[#f6de9b] hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/8 px-3 py-1.5 text-xs font-medium text-emerald-100 transition hover:bg-white/15 hover:text-white"
               title="وضع القيادة والمشي بأزرار ضخمة بلا قراءة"
             >
-              <Car className="h-3.5 w-3.5" />
+              <Car className="h-3.5 w-3.5 text-[#f3dc9b]" />
               <span>قيادة</span>
             </button>
+          </div>
 
-            {!confirmRestart ? (
+          {!confirmRestart ? (
+            <button
+              type="button"
+              onClick={() => setConfirmRestart(true)}
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-emerald-200/80 transition hover:bg-white/10 hover:text-white"
+              title="إعادة التعيين والبدء من أول سورة البقرة (اليوم الأول — صفحة 2)"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>ابدأ من البداية</span>
+            </button>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-black/35 px-3 py-1 text-xs">
+              <span className="font-semibold text-[#f3dc9b]">البدء من أول البقرة؟</span>
               <button
                 type="button"
-                onClick={() => setConfirmRestart(true)}
-                className="inline-flex items-center gap-1 rounded-2xl border border-white/20 bg-white/8 px-3 py-2.5 text-xs font-bold text-emerald-100 hover:bg-white/20 hover:text-white"
-                title="إعادة التعيين والبدء من أول سورة البقرة (اليوم الأول — صفحة 2)"
+                onClick={() => void handleRestartAll()}
+                className="rounded-full bg-[#d9ae4e] px-2.5 py-0.5 font-bold text-[#081c16] hover:bg-[#e8bf63]"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>ابدأ من البداية</span>
+                نعم، ابدأ
               </button>
-            ) : (
-              <div className="inline-flex items-center gap-1.5 rounded-2xl border border-amber-300/70 bg-black/30 px-2.5 py-1.5 text-xs">
-                <span className="font-bold text-[#f6de9b]">البدء من أول البقرة؟</span>
-                <button
-                  type="button"
-                  onClick={() => void handleRestartAll()}
-                  className="rounded-xl bg-[#d9ae4e] px-2.5 py-1 font-extrabold text-[#0d2820] hover:bg-[#e8bf63]"
-                >
-                  نعم، ابدأ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmRestart(false)}
-                  className="rounded-xl bg-white/15 px-2 py-1 font-bold text-white hover:bg-white/25"
-                >
-                  إلغاء
-                </button>
-              </div>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => setConfirmRestart(false)}
+                className="rounded-full bg-white/15 px-2 py-0.5 font-semibold text-white hover:bg-white/25"
+              >
+                إلغاء
+              </button>
+            </div>
+          )}
         </div>
 
         {restartDoneNotice ? (
-          <div className="mt-2.5 rounded-xl bg-emerald-400/20 px-3 py-1.5 text-xs font-bold text-emerald-100">
+          <div className="mt-3 rounded-xl bg-emerald-400/20 px-3 py-2 text-xs font-semibold text-emerald-100">
             تمت إعادة البدء من أول سورة البقرة (نصف حزب 1 • ص 2) ✓
           </div>
         ) : null}
       </div>
 
-      {/* 2. Ultra-Clean Daily Checklist (Compact 1-line rows + Automatic Per-Task Reminders) */}
-      <div className="rounded-3xl border border-[#d9c59a] bg-white p-3.5 shadow-xs sm:p-4">
+      {/* 2. Saved Memory Strip ("ذاكرة آخر موضع وصلت إليه") */}
+      <div className="wirdi-card flex flex-wrap items-center justify-between gap-2.5 rounded-2xl px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--wirdi-surface-subtle)] text-[var(--wirdi-gold)]">
+            <BookmarkCheck className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-[var(--wirdi-ink-muted)]">آخر موضع وصلت إليه</div>
+            <div className="tabular-nums truncate text-xs font-bold text-[var(--wirdi-ink)] sm:text-sm">
+              {formatMemorySummaryAr(memory)}
+            </div>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onResumeFromMemory}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0d2b22] px-3.5 text-xs font-semibold text-[#f3dc9b] transition hover:bg-[#164436] dark:bg-[#d9ae4e] dark:text-[#081c16]"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            <span>أكمل من هنا</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenMushafPage(memory.lastPage, false)}
+            className="tabular-nums inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--wirdi-hairline)] bg-[var(--wirdi-surface-subtle)] px-3 text-xs font-semibold text-[var(--wirdi-ink)] transition hover:border-[var(--wirdi-gold)]/50"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[var(--wirdi-ink-muted)]" />
+            <span>ص {memory.lastPage}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Editorial Daily Checklist (Things-3 inspired clean rows + Automatic Per-Task Reminders) */}
+      <div className="wirdi-card rounded-[22px] p-4 sm:p-5">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-extrabold text-[#0f2e25]">

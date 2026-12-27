@@ -3,43 +3,96 @@
 
 @layer base {
   :root {
-    --wirdi-bg: #f6f1e6;
-    --wirdi-paper: #fdfaf2;
-    --wirdi-paper-border: #d9c59a;
-    --wirdi-emerald: #0f2e25;
-    --wirdi-emerald-soft: #1a4d3e;
-    --wirdi-gold: #b88a2d;
-    --wirdi-ink: #17241f;
+    /* Layer 1: Primitive Tokens */
+    --emerald-950: #081c16;
+    --emerald-900: #0d2b22;
+    --emerald-800: #143d30;
+    --emerald-700: #1b5241;
+    --gold-500: #b88a2d;
+    --gold-400: #d9ae4e;
+    --gold-200: #f3dc9b;
+
+    /* Layer 2: Semantic Tokens (Alabaster Light) */
+    --wirdi-bg: #f6f3ec;
+    --wirdi-surface: #ffffff;
+    --wirdi-surface-subtle: #f1ece0;
+    --wirdi-paper: #fdfaf3;
+    --wirdi-paper-border: rgba(180, 142, 72, 0.28);
+    --wirdi-hairline: rgba(13, 43, 34, 0.09);
+    --wirdi-emerald: #0d2b22;
+    --wirdi-emerald-soft: #164436;
+    --wirdi-gold: #b4862c;
+    --wirdi-ink: #13221d;
+    --wirdi-ink-muted: #566860;
+    --wirdi-header-bg: rgba(246, 243, 236, 0.88);
+    --wirdi-shadow-card: 0 1px 2px rgba(13, 43, 34, 0.04), 0 8px 24px -12px rgba(13, 43, 34, 0.08);
+    --wirdi-shadow-hero: 0 16px 40px -16px rgba(8, 28, 22, 0.42);
   }
 
   .sepia {
-    --wirdi-bg: #ebe0c4;
+    --wirdi-bg: #ece0c6;
+    --wirdi-surface: #f7eed8;
+    --wirdi-surface-subtle: #e7d7b4;
     --wirdi-paper: #f6ecd4;
-    --wirdi-paper-border: #cbb17d;
-    --wirdi-emerald: #26392c;
-    --wirdi-emerald-soft: #36503e;
-    --wirdi-gold: #a47924;
-    --wirdi-ink: #2a1e11;
+    --wirdi-paper-border: rgba(154, 114, 42, 0.34);
+    --wirdi-hairline: rgba(56, 38, 16, 0.12);
+    --wirdi-emerald: #21372a;
+    --wirdi-emerald-soft: #2e4b3a;
+    --wirdi-gold: #9a6e1e;
+    --wirdi-ink: #271b0e;
+    --wirdi-ink-muted: #68553d;
+    --wirdi-header-bg: rgba(236, 224, 198, 0.9);
+    --wirdi-shadow-card: 0 1px 2px rgba(56, 38, 16, 0.06), 0 8px 24px -12px rgba(56, 38, 16, 0.12);
+    --wirdi-shadow-hero: 0 16px 40px -16px rgba(42, 29, 14, 0.38);
   }
 
   .dark {
-    --wirdi-bg: #08120f;
-    --wirdi-paper: #101e19;
-    --wirdi-paper-border: #2c473d;
+    --wirdi-bg: #08110e;
+    --wirdi-surface: #101d18;
+    --wirdi-surface-subtle: #162720;
+    --wirdi-paper: #0f1c17;
+    --wirdi-paper-border: rgba(217, 174, 78, 0.24);
+    --wirdi-hairline: rgba(255, 255, 255, 0.08);
     --wirdi-emerald: #0b221b;
-    --wirdi-emerald-soft: #14382d;
+    --wirdi-emerald-soft: #13362b;
     --wirdi-gold: #d9ae4e;
-    --wirdi-ink: #ece6d8;
+    --wirdi-ink: #eef1ea;
+    --wirdi-ink-muted: #93aba1;
+    --wirdi-header-bg: rgba(8, 17, 14, 0.88);
+    --wirdi-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+    --wirdi-shadow-hero: 0 18px 44px -14px rgba(0, 0, 0, 0.7);
     color-scheme: dark;
   }
 
+  html {
+    background-color: var(--wirdi-bg);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
   body {
-    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+    font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
     background-color: var(--wirdi-bg);
     color: var(--wirdi-ink);
     -webkit-tap-highlight-color: transparent;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
+
+  button,
+  a,
+  select,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--wirdi-gold);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .font-uthmani {
@@ -47,92 +100,58 @@
   line-height: 2.35;
 }
 
+/* Flagship Card Surface Token */
+.wirdi-card {
+  background-color: var(--wirdi-surface);
+  border: 1px solid var(--wirdi-hairline);
+  box-shadow: var(--wirdi-shadow-card);
+}
+
+/* Flagship Hero Velvet Emerald Surface with Subtle Geometric Radial Depth */
+.wirdi-hero-surface {
+  background:
+    radial-gradient(120% 90% at 15% 0%, rgba(217, 174, 78, 0.14) 0%, transparent 55%),
+    radial-gradient(100% 100% at 95% 100%, rgba(28, 92, 72, 0.45) 0%, transparent 60%),
+    linear-gradient(155deg, #0d2b22 0%, #11352a 55%, #091f18 100%);
+  border: 1px solid rgba(217, 174, 78, 0.28);
+  box-shadow: var(--wirdi-shadow-hero);
+}
+
+.dark .wirdi-hero-surface {
+  background:
+    radial-gradient(120% 90% at 15% 0%, rgba(217, 174, 78, 0.12) 0%, transparent 55%),
+    linear-gradient(155deg, #102b22 0%, #0d231c 60%, #091914 100%);
+  border-color: rgba(217, 174, 78, 0.22);
+}
+
+/* Authentic King Fahd Madani Manuscript Frame — Delicate Double Hairline Gold */
 .mushaf-page-frame {
-  background: radial-gradient(circle at top center, #fffdf8 0%, #faf3e3 100%);
-  border: 2px solid #d7c08e;
+  background: radial-gradient(circle at top center, #fffef9 0%, #fbf5e7 100%);
+  border: 1px solid rgba(184, 138, 45, 0.42);
   box-shadow:
-    inset 0 0 0 6px #fdf9ee,
-    inset 0 0 0 8px #c8a863,
-    0 18px 42px -18px rgba(15, 46, 37, 0.24);
+    inset 0 0 0 4px #fdfaf0,
+    inset 0 0 0 5px rgba(184, 138, 45, 0.34),
+    0 12px 32px -18px rgba(13, 43, 34, 0.18);
 }
 
 .sepia .mushaf-page-frame {
-  background: radial-gradient(circle at top center, #f8eed6 0%, #edddba 100%);
-  border-color: #c2a266;
-  color: #291d0f;
+  background: radial-gradient(circle at top center, #f9efd8 0%, #eedebe 100%);
+  border-color: rgba(156, 115, 34, 0.48);
+  color: #271b0e;
   box-shadow:
-    inset 0 0 0 6px #f3e5c5,
-    inset 0 0 0 8px #b6914c,
-    0 18px 42px -18px rgba(68, 47, 18, 0.28);
-}
-
-.sepia .bg-\[\#f6f1e6\] {
-  background-color: #ebe0c4;
-}
-.sepia .bg-white,
-.sepia .bg-white\/90 {
-  background-color: #f6ecd4;
-}
-.sepia .bg-\[\#fffdf7\],
-.sepia .bg-\[\#fdfaf2\],
-.sepia .bg-\[\#fdf8ea\],
-.sepia .bg-\[\#f8f3e6\] {
-  background-color: #efe2c2;
-}
-.sepia .border-\[\#d9c59a\],
-.sepia .border-\[\#d9c59a\]\/70 {
-  border-color: #c9ae78;
-}
-.sepia .text-\[\#0f2e25\],
-.sepia .text-\[\#17241f\],
-.sepia .text-\[\#23332d\] {
-  color: #2c2012;
-}
-
-/* Smooth page-turn transition (#1) & soft golden active-recitation glow (#7) */
-@keyframes mushafTurnNext {
-  from {
-    opacity: 0.35;
-    transform: translateX(-14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes mushafTurnPrev {
-  from {
-    opacity: 0.35;
-    transform: translateX(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.mushaf-turn-next {
-  animation: mushafTurnNext 0.22s ease-out;
-}
-
-.mushaf-turn-prev {
-  animation: mushafTurnPrev 0.22s ease-out;
-}
-
-.mushaf-ayah-active-glow {
-  box-shadow: 0 0 12px rgba(217, 174, 78, 0.35);
-  transition: background-color 0.28s ease, box-shadow 0.28s ease;
+    inset 0 0 0 4px #f4e6c7,
+    inset 0 0 0 5px rgba(156, 115, 34, 0.38),
+    0 12px 32px -18px rgba(68, 47, 18, 0.22);
 }
 
 .dark .mushaf-page-frame {
-  background: radial-gradient(circle at top center, #13231d 0%, #0d1915 100%);
-  border-color: #5b4a26;
+  background: radial-gradient(circle at top center, #13221c 0%, #0c1713 100%);
+  border-color: rgba(217, 174, 78, 0.26);
   color: #efe7d5;
   box-shadow:
-    inset 0 0 0 6px #101f1a,
-    inset 0 0 0 8px #6c5629,
-    0 18px 42px -18px rgba(0, 0, 0, 0.65);
+    inset 0 0 0 4px #0f1d18,
+    inset 0 0 0 5px rgba(217, 174, 78, 0.22),
+    0 14px 36px -16px rgba(0, 0, 0, 0.65);
 }
 
 .mushaf-line-qcf {
@@ -151,25 +170,136 @@
 }
 
 .surah-ornament-banner {
-  background: linear-gradient(90deg, rgba(184, 138, 45, 0.14), rgba(15, 46, 37, 0.08), rgba(184, 138, 45, 0.14));
-  border-top: 1.5px solid #c9a65b;
-  border-bottom: 1.5px solid #c9a65b;
+  background: linear-gradient(90deg, rgba(184, 138, 45, 0.08), rgba(13, 43, 34, 0.06), rgba(184, 138, 45, 0.08));
+  border-top: 1px solid rgba(184, 138, 45, 0.55);
+  border-bottom: 1px solid rgba(184, 138, 45, 0.55);
 }
 
 .dark .surah-ornament-banner {
-  background: linear-gradient(90deg, rgba(217, 174, 78, 0.14), rgba(20, 56, 45, 0.55), rgba(217, 174, 78, 0.14));
-  border-top-color: #8f7235;
-  border-bottom-color: #8f7235;
+  background: linear-gradient(90deg, rgba(217, 174, 78, 0.1), rgba(20, 56, 45, 0.45), rgba(217, 174, 78, 0.1));
+  border-top-color: rgba(217, 174, 78, 0.42);
+  border-bottom-color: rgba(217, 174, 78, 0.42);
   color: #f6de9b;
 }
 
-/* Comprehensive cohesive Night Mode surface & typography adaptation across all views */
+/* Smooth 15-line Mushaf Skeleton Shimmer */
+@keyframes wirdiShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.wirdi-skeleton-line {
+  background: linear-gradient(90deg, rgba(184, 138, 45, 0.08) 25%, rgba(184, 138, 45, 0.18) 50%, rgba(184, 138, 45, 0.08) 75%);
+  background-size: 200% 100%;
+  animation: wirdiShimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+/* Custom Precision Audio Scrubber */
+input[type="range"].wirdi-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  outline: none;
+}
+
+input[type="range"].wirdi-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #f3dc9b;
+  border: 2px solid #0b221b;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].wirdi-scrubber::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+
+input[type="range"].wirdi-scrubber::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #f3dc9b;
+  border: 2px solid #0b221b;
+}
+
+/* Smooth page-turn transition & soft golden active-recitation glow */
+@keyframes mushafTurnNext {
+  from {
+    opacity: 0.45;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mushafTurnPrev {
+  from {
+    opacity: 0.45;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.mushaf-turn-next {
+  animation: mushafTurnNext 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mushaf-turn-prev {
+  animation: mushafTurnPrev 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mushaf-ayah-active-glow {
+  box-shadow: 0 0 10px rgba(217, 174, 78, 0.3);
+  transition: background-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+/* Sepia Theme Surface Adaptation */
+.sepia .bg-\[\#f6f1e6\] {
+  background-color: #ece0c6;
+}
+.sepia .bg-white,
+.sepia .bg-white\/90 {
+  background-color: #f7eed8;
+}
+.sepia .bg-\[\#fffdf7\],
+.sepia .bg-\[\#fdfaf2\],
+.sepia .bg-\[\#fdf8ea\],
+.sepia .bg-\[\#f8f3e6\] {
+  background-color: #efe2c2;
+}
+.sepia .border-\[\#d9c59a\],
+.sepia .border-\[\#d9c59a\]\/70 {
+  border-color: rgba(154, 114, 42, 0.32);
+}
+.sepia .text-\[\#0f2e25\],
+.sepia .text-\[\#17241f\],
+.sepia .text-\[\#23332d\] {
+  color: #271b0e;
+}
+
+/* Cohesive Night Mode Surface & Typography Adaptation */
 .dark .bg-\[\#f6f1e6\] {
-  background-color: #08120f;
+  background-color: #08110e;
 }
 .dark .bg-white,
 .dark .bg-white\/90 {
-  background-color: #11201b;
+  background-color: #101d18;
 }
 .dark .bg-\[\#fffdf7\],
 .dark .bg-\[\#fdfaf2\],
@@ -177,23 +307,23 @@
 .dark .bg-\[\#f8f3e6\],
 .dark .bg-\[\#f2e8d0\],
 .dark .bg-\[\#fdf3db\] {
-  background-color: #162923;
+  background-color: #15251f;
 }
 .dark .bg-emerald-50 {
-  background-color: rgba(16, 185, 129, 0.14);
+  background-color: rgba(16, 185, 129, 0.13);
 }
 .dark .bg-amber-50,
 .dark .bg-amber-100 {
-  background-color: rgba(217, 174, 78, 0.2);
+  background-color: rgba(217, 174, 78, 0.18);
 }
 .dark .border-\[\#d9c59a\],
 .dark .border-\[\#d9c59a\]\/70,
 .dark .border-\[\#c8a863\]\/70,
 .dark .border-\[\#e8dcc0\] {
-  border-color: #2b463b;
+  border-color: rgba(255, 255, 255, 0.09);
 }
 .dark .divide-\[\#f2ead8\] > :not(:last-child) {
-  border-color: #223830;
+  border-color: rgba(255, 255, 255, 0.07);
 }
 .dark .text-\[\#0f2e25\],
 .dark .text-\[\#17241f\],
@@ -202,12 +332,12 @@
 .dark .text-\[\#23332d\],
 .dark .text-\[\#2a3b34\],
 .dark .text-\[\#2c3b35\] {
-  color: #eef1e9;
+  color: #eef1ea;
 }
 .dark .text-\[\#5c6d66\],
 .dark .text-\[\#5b4721\],
 .dark .text-\[\#7c8c85\] {
-  color: #9cb3aa;
+  color: #93aba1;
 }
 .dark .text-\[\#7a560f\],
 .dark .text-amber-950,
@@ -221,39 +351,50 @@
 .dark .hover\:bg-\[\#f2e8d0\]:hover,
 .dark .hover\:bg-\[\#f6f1e6\]:hover,
 .dark .hover\:bg-\[\#e8d9b4\]:hover {
-  background-color: #1d352d;
+  background-color: #1c3129;
 }
 .dark .mushaf-page-frame .bg-\[\#e9d59c\]\/50,
 .dark .mushaf-page-frame .bg-\[\#e9d59c\]\/60 {
-  background-color: rgba(217, 174, 78, 0.28);
+  background-color: rgba(217, 174, 78, 0.24);
   color: #fff8e1;
 }
 .dark .mushaf-page-frame .bg-\[\#d4a948\]\/55 {
-  background-color: rgba(217, 174, 78, 0.5);
+  background-color: rgba(217, 174, 78, 0.45);
   color: #ffffff;
 }
 .dark .mushaf-page-frame .bg-\[\#0f2e25\]\/12 {
-  background-color: rgba(217, 174, 78, 0.18);
+  background-color: rgba(217, 174, 78, 0.16);
 }
 .dark input:not([type="range"]):not([type="checkbox"]),
 .dark select,
 .dark textarea {
-  background-color: #0d1a16;
-  color: #eef1e9;
-  border-color: #2f4d41;
+  background-color: #0c1713;
+  color: #eef1ea;
+  border-color: rgba(255, 255, 255, 0.12);
 }
 
-/* Custom subtle scrollbars */
+/* Respect user OS Reduced Motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Subtle Custom Scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(15, 46, 37, 0.22);
+  background: rgba(13, 43, 34, 0.2);
   border-radius: 999px;
 }
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(217, 174, 78, 0.28);
+  background: rgba(217, 174, 78, 0.25);
 }
 ::-webkit-scrollbar-track {
   background: transparent;

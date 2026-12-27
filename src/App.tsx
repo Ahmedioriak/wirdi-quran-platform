@@ -329,27 +329,47 @@ export function App() {
   ];
 
   return (
-    <div className={isMushafActive ? 'flex h-[100dvh] flex-col overflow-hidden bg-[#f6f1e6]' : 'flex min-h-[100dvh] flex-col bg-[#f6f1e6]'}>
-      {/* Mobile-First Header with Solid iPhone Safe-Area Top Background */}
+    <div
+      className={
+        isMushafActive
+          ? 'flex h-[100dvh] flex-col overflow-hidden bg-[var(--wirdi-bg)] text-[var(--wirdi-ink)]'
+          : 'flex min-h-[100dvh] flex-col bg-[var(--wirdi-bg)] text-[var(--wirdi-ink)]'
+      }
+    >
+      {/* Flagship Translucent Frosted Header (Adapts seamlessly to Light / Sepia / Dark) */}
       {!settings.focusMode ? (
-        <header className="sticky top-0 z-30 shrink-0 border-b border-[#c8a863]/40 bg-[#0f2e25] pt-[calc(env(safe-area-inset-top)+2px)] text-white shadow-xs">
-          <div className="mx-auto max-w-4xl px-3 py-1.5 sm:px-5 sm:py-2">
-            {/* Top Row: Brand + Desktop Nav + Search */}
+        <header
+          className="sticky top-0 z-30 shrink-0 border-b border-[var(--wirdi-hairline)] pt-[calc(env(safe-area-inset-top)+2px)] backdrop-blur-xl transition-colors"
+          style={{ backgroundColor: 'var(--wirdi-header-bg)' }}
+        >
+          <div className="mx-auto max-w-4xl px-3.5 py-2 sm:px-5">
+            {/* Top Row: Brand Lockup + Desktop Segmented Nav + Theme & Search */}
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => selectTab('home')}
+                className="flex items-center gap-2.5 text-right focus:outline-hidden"
+              >
                 <img
                   src="/logo.png"
                   alt="شعار وِردي"
-                  className="h-8 w-8 rounded-xl shadow-xs ring-1 ring-[#d9ae4e]/60 sm:h-9 sm:w-9"
+                  className="h-8 w-8 rounded-xl shadow-xs ring-1 ring-[#c8a863]/50 sm:h-9 sm:w-9"
                 />
                 <div className="leading-tight">
-                  <span className="block text-sm font-extrabold text-[#f6de9b] sm:text-base">وِردي</span>
-                  <span className="hidden text-[10px] text-emerald-100/75 sm:block">مصحف المدينة والتلاوة</span>
+                  <span className="block text-[15px] font-bold tracking-tight text-[var(--wirdi-ink)] sm:text-base">
+                    وِردي
+                  </span>
+                  <span className="hidden text-[11px] font-medium text-[var(--wirdi-ink-muted)] sm:block">
+                    مصحف المدينة والتلاوة
+                  </span>
                 </div>
-              </div>
+              </button>
 
-              {/* Desktop Inline Nav (>= 640px) */}
-              <nav className="hidden items-center gap-1 rounded-2xl bg-white/10 p-1 sm:flex">
+              {/* Desktop Segmented Navigation (>= 640px) */}
+              <nav
+                aria-label="التنقل الرئيسي"
+                className="hidden items-center gap-1 rounded-full border border-[var(--wirdi-hairline)] bg-[var(--wirdi-surface-subtle)] p-1 sm:flex"
+              >
                 {navTabs.map((tab) => {
                   const active = mainTab === tab.id;
                   return (
@@ -357,14 +377,16 @@ export function App() {
                       key={tab.id}
                       type="button"
                       onClick={() => selectTab(tab.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                        active ? 'bg-[#d9ae4e] text-[#0d2820]' : 'text-emerald-100 hover:text-white'
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                        active
+                          ? 'bg-[#0d2b22] text-[#f3dc9b] shadow-xs dark:bg-[#d9ae4e] dark:text-[#081c16]'
+                          : 'text-[var(--wirdi-ink-muted)] hover:text-[var(--wirdi-ink)]'
                       }`}
                     >
                       {tab.icon}
                       <span>{tab.label}</span>
                       {tab.badge && tab.badge > 0 ? (
-                        <span className="rounded-full bg-amber-300 px-1.5 text-[10px] font-extrabold text-[#0d2820]">
+                        <span className="tabular-nums rounded-full bg-[#d9ae4e] px-1.5 py-0.2 text-[10px] font-bold text-[#081c16]">
                           {tab.badge}
                         </span>
                       ) : null}
@@ -373,20 +395,21 @@ export function App() {
                 })}
               </nav>
 
+              {/* Clean Utility Pill Buttons: Theme Cycle + Search */}
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={toggleThemeMode}
                   aria-label={`الوضع الحالي: ${themeLabelAr} — اضغط للتبديل إلى ${nextThemeLabelAr}`}
                   title={`تبديل المظهر (التالي: ${nextThemeLabelAr})`}
-                  className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#f6de9b] transition hover:bg-white/20"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--wirdi-hairline)] bg-[var(--wirdi-surface)] px-2.5 text-xs font-semibold text-[var(--wirdi-ink)] shadow-2xs transition hover:border-[var(--wirdi-gold)]/50"
                 >
                   {themeMode === 'dark' ? (
-                    <Moon className="h-4 w-4" />
+                    <Moon className="h-3.5 w-3.5 text-[#d9ae4e]" />
                   ) : themeMode === 'sepia' ? (
-                    <BookOpenText className="h-4 w-4" />
+                    <BookOpenText className="h-3.5 w-3.5 text-[#9a6e1e]" />
                   ) : (
-                    <Sun className="h-4 w-4" />
+                    <Sun className="h-3.5 w-3.5 text-[#b4862c]" />
                   )}
                   <span>{themeLabelAr}</span>
                 </button>
@@ -395,16 +418,19 @@ export function App() {
                   type="button"
                   onClick={() => setSearchOpen(true)}
                   aria-label="بحث وعلامات"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#f6de9b] hover:bg-white/20"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--wirdi-hairline)] bg-[var(--wirdi-surface)] px-2.5 text-xs font-semibold text-[var(--wirdi-ink)] shadow-2xs transition hover:border-[var(--wirdi-gold)]/50"
                 >
-                  <Search className="h-4 w-4" />
+                  <Search className="h-3.5 w-3.5 text-[var(--wirdi-ink-muted)]" />
                   <span className="sm:hidden">بحث</span>
                 </button>
               </div>
             </div>
 
-            {/* Mobile Full-Width 4-Column Equal Grid Nav (< 640px) — Compact & Unclipped */}
-            <nav className="mt-1.5 grid grid-cols-4 gap-1 rounded-xl bg-white/10 p-0.5 sm:hidden">
+            {/* Mobile Clean 4-Column Segmented Control (< 640px) */}
+            <nav
+              aria-label="التنقل الرئيسي للجوال"
+              className="mt-2 grid grid-cols-4 gap-1 rounded-2xl border border-[var(--wirdi-hairline)] bg-[var(--wirdi-surface-subtle)] p-1 sm:hidden"
+            >
               {navTabs.map((tab) => {
                 const active = mainTab === tab.id;
                 return (
@@ -412,14 +438,16 @@ export function App() {
                     key={tab.id}
                     type="button"
                     onClick={() => selectTab(tab.id)}
-                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-extrabold transition ${
-                      active ? 'bg-[#d9ae4e] text-[#0d2820] shadow-xs' : 'text-emerald-100 hover:text-white'
+                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-semibold transition-all duration-150 ${
+                      active
+                        ? 'bg-[#0d2b22] text-[#f3dc9b] shadow-xs dark:bg-[#d9ae4e] dark:text-[#081c16]'
+                        : 'text-[var(--wirdi-ink-muted)] hover:text-[var(--wirdi-ink)]'
                     }`}
                   >
                     {tab.icon}
                     <span className="leading-none">{tab.label}</span>
                     {tab.badge && tab.badge > 0 ? (
-                      <span className="absolute top-0.5 left-1 rounded-full bg-amber-300 px-1 text-[9px] font-extrabold text-[#0d2820]">
+                      <span className="tabular-nums absolute top-0.5 left-1 rounded-full bg-[#d9ae4e] px-1 text-[9px] font-bold text-[#081c16]">
                         {tab.badge}
                       </span>
                     ) : null}

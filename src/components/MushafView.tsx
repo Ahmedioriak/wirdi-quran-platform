@@ -698,11 +698,16 @@ export const MushafView: React.FC<MushafViewProps> = ({
           </span>
         </div>
 
-        {/* Page Body — Measured dynamically with ResizeObserver so all 15 lines fit in ONE screen with zero clipping */}
+        {/* Page Body — Authentic 15-line Shimmer Skeleton (Zero CLS) + ResizeObserver Exact Fit */}
         {loading ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-[#5c6d66]">
-            <div className="h-7 w-7 animate-spin rounded-full border-3 border-[#d9c59a] border-t-[#0f2e25]" />
-            <p className="text-xs font-semibold">جارٍ تحميل صفحة {pageNumber}...</p>
+          <div className="mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly px-1 py-1" aria-label={`جارٍ تحميل صفحة ${pageNumber}`}>
+            {Array.from({ length: pageNumber <= 2 ? 8 : 15 }, (_, idx) => (
+              <div
+                key={idx}
+                className="wirdi-skeleton-line h-3.5 sm:h-4"
+                style={{ width: idx % 4 === 3 ? '86%' : '100%', marginInline: 'auto' }}
+              />
+            ))}
           </div>
         ) : error ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">

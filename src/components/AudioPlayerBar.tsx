@@ -73,7 +73,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
     <div
       className={`${
         docked ? 'relative z-40 shrink-0' : 'fixed inset-x-0 bottom-0 z-40'
-      } border-t border-[#c8a863]/60 bg-[#0d2820]/96 pb-[env(safe-area-inset-bottom)] text-white shadow-2xl backdrop-blur-md`}
+      } border-t border-[#d9ae4e]/25 bg-[#091e17]/95 pb-[env(safe-area-inset-bottom)] text-white shadow-[0_-8px_28px_-12px_rgba(0,0,0,0.45)] backdrop-blur-xl`}
     >
       <div className="mx-auto max-w-5xl px-3 py-1.5 sm:px-5 sm:py-2">
         {/* Status or Error Banner */}
@@ -198,9 +198,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           </div>
         </div>
 
-        {/* Slim Progress Seeker */}
-        <div className="mt-1 flex items-center gap-2 text-[10px] text-emerald-100/75" dir="ltr">
-          <span className="w-8 text-right font-mono">{formatTime(snapshot.currentTimeSec)}</span>
+        {/* Precision Custom Golden Progress Scrubber */}
+        <div className="tabular-nums mt-1 flex items-center gap-2 text-[10px] text-emerald-100/70" dir="ltr">
+          <span className="w-8 text-right font-medium">{formatTime(snapshot.currentTimeSec)}</span>
           <input
             type="range"
             min={0}
@@ -209,9 +209,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             value={Math.min(snapshot.currentTimeSec, snapshot.durationSec || 1)}
             onChange={(e) => audioEngine.seekTo(Number(e.target.value))}
             aria-label="شريط تقدم التلاوة"
-            className="h-1 flex-1 cursor-pointer accent-[#d9ae4e]"
+            className="wirdi-scrubber flex-1 cursor-pointer"
           />
-          <span className="w-8 font-mono">{formatTime(snapshot.durationSec)}</span>
+          <span className="w-8 font-medium">{formatTime(snapshot.durationSec)}</span>
         </div>
 
         {/* Expanded Smart Controls Drawer */}
