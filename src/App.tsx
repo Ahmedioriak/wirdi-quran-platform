@@ -12,10 +12,12 @@ import {
   Sparkles,
   Sun,
   SunMedium,
+  UserCircle2,
   X,
 } from 'lucide-react';
 import { db, getKV, setKV, type UserSettingsRecord } from './db/wirdiDb';
 import { audioEngine, type AudioEngineSnapshot } from './services/audioEngine';
+import { authService, type AuthSnapshot } from './services/authService';
 import {
   DEFAULT_REMINDER_CONFIG,
   getDueTaskReminders,
@@ -98,6 +100,7 @@ export function App() {
   const [moreTab, setMoreTab] = useState<MorePageId | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(initialMemory.lastPage || 2);
   const [audioSnap, setAudioSnap] = useState<AudioEngineSnapshot>(() => audioEngine.getSnapshot());
+  const [authSnap, setAuthSnap] = useState<AuthSnapshot>(() => authService.getSnapshot());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readThemeSync());
   const [settings, setSettings] = useState<UserSettingsRecord>(() => ({
     ...DEFAULT_SETTINGS,
@@ -190,6 +193,44 @@ export function App() {
 
     void hydrate();
     return unsub;
+  }, []);
+
+  // Initialize Supabase Auth session + subscribe to cloud sync state
+  useEffect(() => {
+    const unsubAuth = authService.subscribe((snap) => setAuthSnap(snap));
+    void authService.init();
+    return unsubAuth;
+  }, []);
+
+  // Re-hydrate memory & refresh schedule immediately when cloud restore completes on a new device
+  const handleCloudRestored = useCallback(() => {
+    void hydrateMemoryFromDb().then((mem) => {
+      if (mem.updatedAt > 0) {
+        setMemory(mem);
+        setCurrentPage(mem.lastPage);
+      }
+    });
+    void audioEngine.restorePersistedState();
+    setPlanRefreshSignal((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (authSnap.cloudRestoreRevision > 0) {
+      handleCloudRestored();
+    }
+  }, [authSnap.cloudRestoreRevision, handleCloudRestored]);
+
+  // Automatic debounced background cloud backup when signed in and user progresses
+  useEffect(() => {
+    if (!authSnap.user) return;
+    if (planRefreshSignal > 0 || audioSnap.listenLogRevision > 0) {
+      authService.scheduleAutoCloudSync();
+    }
+  }, [authSnap.user, planRefreshSignal, audioSnap.listenLogRevision]);
+
+  const openAccountPage = useCallback(() => {
+    setMainTab('more');
+    setMoreTab('account');
   }, []);
 
   useEffect(() => {
@@ -390,6 +431,21 @@ export function App() {
             })}
           </nav>
           <div className="mt-auto space-y-3">
+            <button
+              type="button"
+              onClick={openAccountPage}
+              className="flex w-full items-center gap-2.5 rounded-ctl border border-line bg-canvas px-3 py-2.5 text-start transition hover:border-primary"
+            >
+              <UserCircle2 className="size-5 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-semibold">
+                  {authSnap.user ? authSnap.user.fullName : 'حسابي والمزامنة'}
+                </span>
+                <span className="block truncate text-[11px] text-ink-2">
+                  {authSnap.user ? 'محفوظ سحابياً ✓' : 'احفظ تقدمك عبر الأجهزة'}
+                </span>
+              </span>
+            </button>
             <Button variant="outline" className="w-full" icon={<Search className="size-4" />} onClick={() => setSearchOpen(true)}>
               ابحث في القرآن
             </Button>
@@ -422,6 +478,12 @@ export function App() {
                 <h1 className="font-kufi min-w-0 flex-1 truncate text-[1.75rem] font-semibold">{TAB_TITLES[mainTab]}</h1>
               )}
               <div className="flex lg:hidden">
+                <IconButton
+                  label={authSnap.user ? `حسابي: ${authSnap.user.fullName}` : 'تسجيل الدخول وحفظ التقدم'}
+                  onClick={openAccountPage}
+                >
+                  <UserCircle2 className={cx('size-5', authSnap.user ? 'text-primary' : undefined)} />
+                </IconButton>
                 <IconButton label={`المظهر ${THEME_OPTIONS[themeIndex].label}، بدّل إلى ${nextTheme.label}`} onClick={() => changeTheme(nextTheme.value)}>
                   {themeMode === 'dark' ? (
                     <Moon className="size-5" />
@@ -562,6 +624,8 @@ export function App() {
                   onChangeTheme={changeTheme}
                   onOpenDrivingMode={() => setDrivingModeOpen(true)}
                   audioSnap={audioSnap}
+                  authSnap={authSnap}
+                  onCloudRestored={handleCloudRestored}
                   currentPage={currentPage}
                   reminder={settings.reminder}
                   onUpdateReminder={(next) => updateSettings((s) => ({ ...s, reminder: next }))}

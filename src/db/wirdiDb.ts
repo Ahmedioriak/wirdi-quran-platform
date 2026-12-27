@@ -190,6 +190,8 @@ export interface WirdiExportSnapshot {
   notes: PageNoteRecord[];
   playerState: PersistedPlayerState | null;
   settings: UserSettingsRecord | null;
+  continuousPlanV2?: unknown;
+  wirdiMemory?: unknown;
 }
 
 export async function getKV<T>(key: string): Promise<T | null> {
@@ -202,14 +204,17 @@ export async function setKV<T>(key: string, value: T): Promise<void> {
 }
 
 export async function exportUserSnapshot(): Promise<WirdiExportSnapshot> {
-  const [srsCards, reviewLogs, bookmarks, notes, playerState, settings] = await Promise.all([
-    db.srsCards.toArray(),
-    db.reviewLogs.toArray(),
-    db.bookmarks.toArray(),
-    db.notes.toArray(),
-    getKV<PersistedPlayerState>('playerState'),
-    getKV<UserSettingsRecord>('settings'),
-  ]);
+  const [srsCards, reviewLogs, bookmarks, notes, playerState, settings, continuousPlanV2, wirdiMemory] =
+    await Promise.all([
+      db.srsCards.toArray(),
+      db.reviewLogs.toArray(),
+      db.bookmarks.toArray(),
+      db.notes.toArray(),
+      getKV<PersistedPlayerState>('playerState'),
+      getKV<UserSettingsRecord>('settings'),
+      getKV<unknown>('continuousPlanV2'),
+      getKV<unknown>('wirdiMemory'),
+    ]);
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
@@ -220,6 +225,8 @@ export async function exportUserSnapshot(): Promise<WirdiExportSnapshot> {
     notes,
     playerState,
     settings,
+    continuousPlanV2: continuousPlanV2 ?? undefined,
+    wirdiMemory: wirdiMemory ?? undefined,
   };
 }
 
@@ -239,21 +246,47 @@ export async function importUserSnapshot(
   const bookmarks = Array.isArray(snap.bookmarks) ? snap.bookmarks : [];
   const notes = Array.isArray(snap.notes) ? snap.notes : [];
 
+  let addedLogs = 0;
+
   await db.transaction('rw', [db.srsCards, db.reviewLogs, db.bookmarks, db.notes, db.kv], async () => {
     if (srsCards.length) await db.srsCards.bulkPut(srsCards);
     if (reviewLogs.length) {
-      const cleanedLogs = reviewLogs.map(({ id: _omit, ...rest }) => rest);
-      await db.reviewLogs.bulkAdd(cleanedLogs);
+      const existingLogs = await db.reviewLogs.toArray();
+      const existingKeys = new Set(
+        existingLogs.map((l) => `${l.timestamp}:${l.pageNumber}:${l.durationSec}:${l.mode}`),
+      );
+      const uniqueNewLogs = reviewLogs
+        .map(({ id: _omit, ...rest }) => rest)
+        .filter((l) => {
+          const k = `${l.timestamp}:${l.pageNumber}:${l.durationSec}:${l.mode}`;
+          if (existingKeys.has(k)) return false;
+          existingKeys.add(k);
+          return true;
+        });
+      if (uniqueNewLogs.length) {
+        await db.reviewLogs.bulkAdd(uniqueNewLogs);
+        addedLogs = uniqueNewLogs.length;
+      }
     }
     if (bookmarks.length) await db.bookmarks.bulkPut(bookmarks);
     if (notes.length) await db.notes.bulkPut(notes);
     if (snap.playerState) await db.kv.put({ key: 'playerState', value: snap.playerState });
     if (snap.settings) await db.kv.put({ key: 'settings', value: snap.settings });
+    if (snap.continuousPlanV2) await db.kv.put({ key: 'continuousPlanV2', value: snap.continuousPlanV2 });
+    if (snap.wirdiMemory) await db.kv.put({ key: 'wirdiMemory', value: snap.wirdiMemory });
   });
+
+  // Mirror restored memory and continuous plan synchronously into localStorage so reloads reflect cloud state immediately
+  if (typeof window !== 'undefined') {
+    try {
+      if (snap.wirdiMemory) window.localStorage.setItem('wirdi_memory_v1', JSON.stringify(snap.wirdiMemory));
+      if (snap.continuousPlanV2) window.localStorage.setItem('wirdi_plan_mirror_v2', JSON.stringify(snap.continuousPlanV2));
+    } catch {}
+  }
 
   return {
     importedCards: srsCards.length,
-    importedLogs: reviewLogs.length,
+    importedLogs: addedLogs,
     importedBookmarks: bookmarks.length,
     importedNotes: notes.length,
   };

@@ -9,10 +9,13 @@ import {
   Loader,
   ShieldCheck,
   Smartphone,
+  UserCircle2,
 } from 'lucide-react';
 import type { AudioEngineSnapshot } from '../services/audioEngine';
+import type { AuthSnapshot } from '../services/authService';
 import type { ReminderConfig } from '../services/reminderService';
 import { AboutPanel } from './AboutPanel';
+import { AccountPanel } from './AccountPanel';
 import { BackupPanel } from './BackupPanel';
 import { OfflinePanel } from './OfflinePanel';
 import { RecitersPanel } from './RecitersPanel';
@@ -21,7 +24,7 @@ import { Section, Segmented } from './ui';
 
 const VerifierPanel = React.lazy(() => import('./VerifierPanel').then((m) => ({ default: m.VerifierPanel })));
 
-export type MorePageId = 'reciters' | 'offline' | 'reminders' | 'backup' | 'verifier' | 'about';
+export type MorePageId = 'account' | 'reciters' | 'offline' | 'reminders' | 'backup' | 'verifier' | 'about';
 export type ThemeMode = 'light' | 'sepia' | 'dark';
 
 export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
@@ -31,6 +34,7 @@ export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
 ];
 
 export const MORE_TITLES: Record<MorePageId, string> = {
+  account: 'الحساب والمزامنة السحابية',
   reciters: 'القرّاء',
   offline: 'الاستماع دون إنترنت',
   reminders: 'التنبيهات',
@@ -46,6 +50,8 @@ interface MorePanelProps {
   onChangeTheme: (theme: ThemeMode) => void;
   onOpenDrivingMode: () => void;
   audioSnap: AudioEngineSnapshot;
+  authSnap: AuthSnapshot;
+  onCloudRestored: () => void;
   currentPage: number;
   reminder: ReminderConfig;
   onUpdateReminder: (next: ReminderConfig) => void;
@@ -58,6 +64,8 @@ export const MorePanel: React.FC<MorePanelProps> = ({
   onChangeTheme,
   onOpenDrivingMode,
   audioSnap,
+  authSnap,
+  onCloudRestored,
   currentPage,
   reminder,
   onUpdateReminder,
@@ -65,6 +73,7 @@ export const MorePanel: React.FC<MorePanelProps> = ({
   if (page) {
     return (
       <div>
+        {page === 'account' ? <AccountPanel authSnap={authSnap} onCloudRestored={onCloudRestored} /> : null}
         {page === 'reciters' ? (
           <RecitersPanel
             activeReciterId={audioSnap.reciter.id}
@@ -104,6 +113,18 @@ export const MorePanel: React.FC<MorePanelProps> = ({
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
+      <Section title="الحساب والمزامنة">
+        <ul className="card divide-y divide-line overflow-hidden">
+          {row(
+            authSnap.user ? authSnap.user.fullName : 'تسجيل الدخول أو إنشاء حساب',
+            authSnap.user
+              ? `${authSnap.user.email} • مزامنة سحابية مفعّلة`
+              : 'احفظ تقدمك بالبريد أو Google لتستكمله على أي جهاز',
+            <UserCircle2 className="size-5" />,
+            () => onNavigate('account'),
+          )}
+        </ul>
+      </Section>
       <Section title="المظهر">
         <Segmented label="المظهر" value={themeMode} onChange={onChangeTheme} options={THEME_OPTIONS} />
       </Section>
