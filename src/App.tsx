@@ -489,9 +489,9 @@ export function App() {
       {!isMushafActive && reminderBanner ? (
         <div className="mx-auto mt-2.5 max-w-3xl px-3">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-950 shadow-xs">
-            <div className="flex min-w-0 items-center gap-2">
-              <Bell className="h-4 w-4 shrink-0 text-amber-700" />
-              <span className="truncate">حان وقت المهمة — {reminderBanner.message}</span>
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              <Bell className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <span className="leading-snug break-words">حان وقت المهمة — {reminderBanner.message}</span>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {reminderBanner.task ? (
