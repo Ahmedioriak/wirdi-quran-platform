@@ -28,6 +28,7 @@ import {
   buildContinuousSchedule,
   createDefaultContinuousPlan,
   DAILY_UNIT_OPTIONS,
+  getDailyUnitTimeProjection,
   getDueReviewSegmentsForDay,
   getSegmentForDayIndex,
   HALF_HIZB_REPEAT_SCHEDULE,
@@ -190,6 +191,17 @@ describe('Continuous 7-Listen Plan with 4 Selectable Daily Units (نصف حزب 
     const totalListens = HALF_HIZB_REPEAT_SCHEDULE.reduce((sum, s) => sum + s.listensRequired, 0);
     expect(totalListens).toBe(7);
     expect(DAILY_UNIT_OPTIONS.map((o) => o.spanHalfHizbs)).toEqual([1, 2, 3, 4]);
+    expect(DAILY_UNIT_OPTIONS[3].labelAr).toBe('حزبين (جزء)');
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0])).toEqual({
+      afterDayMin: 28,
+      afterWeekMin: 70,
+      afterMonthMin: 98,
+    });
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[3])).toEqual({
+      afterDayMin: 112,
+      afterWeekMin: 280,
+      afterMonthMin: 392,
+    });
 
     // Day 1 (index 0): no prior reviews
     expect(getDueReviewSegmentsForDay(0, 1)).toHaveLength(0);

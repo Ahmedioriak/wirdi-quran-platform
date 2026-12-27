@@ -57,12 +57,29 @@ export const DAILY_UNIT_OPTIONS: readonly DailyUnitOption[] = [
   },
   {
     spanHalfHizbs: 4,
-    labelAr: 'جزء',
+    labelAr: 'حزبين (جزء)',
     approxPagesLabel: '20 صفحة تقريباً',
     khatmaDays: 30,
     estimatedMinPerListen: 56,
   },
 ] as const;
+
+export interface DailyUnitTimeProjection {
+  /** Day 1: 2 listens of the new segment */
+  afterDayMin: number;
+  /** After 1 week (Day 7): 2 new + 3 spaced reviews = 5 listens/day */
+  afterWeekMin: number;
+  /** After 1 month (Day 30+ steady state): 2 new + 5 spaced reviews = 7 listens/day */
+  afterMonthMin: number;
+}
+
+export function getDailyUnitTimeProjection(option: DailyUnitOption): DailyUnitTimeProjection {
+  return {
+    afterDayMin: option.estimatedMinPerListen * 2,
+    afterWeekMin: option.estimatedMinPerListen * 5,
+    afterMonthMin: option.estimatedMinPerListen * 7,
+  };
+}
 
 export function getDailyUnitOption(span: DailyHalfHizbSpan): DailyUnitOption {
   return DAILY_UNIT_OPTIONS.find((o) => o.spanHalfHizbs === span) ?? DAILY_UNIT_OPTIONS[0];

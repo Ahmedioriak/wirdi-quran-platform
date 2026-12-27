@@ -25,6 +25,7 @@ import {
   DAILY_UNIT_OPTIONS,
   DEFAULT_CONTINUOUS_PLAN,
   getAllPlanData,
+  getDailyUnitTimeProjection,
   markDailySlotCompleted,
   resetPlanToBeginning,
   setDailyUnitPace,
@@ -553,10 +554,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       >
         <div className="space-y-6">
           <div>
-            <h3 className="mb-2.5 text-sm font-medium">مقدار الورد اليومي</h3>
+            <div className="mb-2.5 flex items-baseline justify-between gap-2">
+              <h3 className="text-sm font-medium">مقدار الورد اليومي</h3>
+              <span className="text-[11px] text-ink-2">المتوسط اليومي بالتكرار المتباعد</span>
+            </div>
             <div className="card divide-y divide-line overflow-hidden" role="group" aria-label="مقدار الورد اليومي">
               {DAILY_UNIT_OPTIONS.map((opt) => {
                 const active = plan.dailyHalfHizbs === opt.spanHalfHizbs;
+                const proj = getDailyUnitTimeProjection(opt);
                 return (
                   <button
                     key={opt.spanHalfHizbs}
@@ -564,24 +569,41 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     aria-pressed={active}
                     onClick={() => void handleSelectUnit(opt.spanHalfHizbs)}
                     className={cx(
-                      'flex w-full items-center gap-3 px-4 py-3 text-start active:scale-100!',
+                      'flex w-full flex-col gap-2.5 px-4 py-3 text-start active:scale-100!',
                       active ? 'bg-primary-soft' : 'hover:bg-canvas',
                     )}
                   >
-                    <span
-                      aria-hidden="true"
-                      className={cx(
-                        'flex size-5 shrink-0 items-center justify-center rounded-full border-2',
-                        active ? 'border-primary bg-primary text-on-primary' : 'border-line-strong',
-                      )}
-                    >
-                      {active ? <Check className="size-3 stroke-[4]" /> : null}
-                    </span>
-                    <span className="flex-1">
-                      <span className="block text-sm font-medium">{opt.labelAr}</span>
-                      <span className="tabular block text-xs text-ink-2">{opt.approxPagesLabel}</span>
-                    </span>
-                    <span className="tabular text-xs text-ink-2">ختمة كل {countAr(opt.khatmaDays, DAYS)}</span>
+                    <div className="flex w-full items-center gap-3">
+                      <span
+                        aria-hidden="true"
+                        className={cx(
+                          'flex size-5 shrink-0 items-center justify-center rounded-full border-2',
+                          active ? 'border-primary bg-primary text-on-primary' : 'border-line-strong',
+                        )}
+                      >
+                        {active ? <Check className="size-3 stroke-[4]" /> : null}
+                      </span>
+                      <span className="flex-1">
+                        <span className="block text-sm font-medium">{opt.labelAr}</span>
+                        <span className="tabular block text-xs text-ink-2">{opt.approxPagesLabel}</span>
+                      </span>
+                      <span className="tabular text-xs text-ink-2">ختمة كل {countAr(opt.khatmaDays, DAYS)}</span>
+                    </div>
+
+                    <div className="tabular grid w-full grid-cols-3 gap-1.5 ps-8 text-[11px]">
+                      <div className="rounded-lg bg-surface/80 px-2 py-1 ring-1 ring-line">
+                        <span className="block text-ink-2">بعد يوم</span>
+                        <span className="font-semibold text-ink">{formatDuration(proj.afterDayMin)}</span>
+                      </div>
+                      <div className="rounded-lg bg-surface/80 px-2 py-1 ring-1 ring-line">
+                        <span className="block text-ink-2">بعد أسبوع</span>
+                        <span className="font-semibold text-ink">{formatDuration(proj.afterWeekMin)}</span>
+                      </div>
+                      <div className="rounded-lg bg-surface/80 px-2 py-1 ring-1 ring-line">
+                        <span className="block text-ink-2">بعد شهر</span>
+                        <span className="font-semibold text-ink">{formatDuration(proj.afterMonthMin)}</span>
+                      </div>
+                    </div>
                   </button>
                 );
               })}
