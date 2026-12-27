@@ -18,7 +18,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
   useEffect(() => {
     if (!open) return;
     void db.bookmarks.orderBy('createdAt').reverse().toArray().then(setBookmarks);
-  }, [open]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -39,13 +44,22 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-3 pt-12 backdrop-blur-xs">
-      <div className="w-full max-w-xl overflow-hidden rounded-3xl border border-[#d9c59a] bg-[#fdfaf2] shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-[#d9c59a] bg-[#0f2e25] px-4 py-3 text-white">
-          <Search className="h-4 w-4 text-[#f6de9b]" />
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-3 pt-12 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="بحث في القرآن والعلامات"
+    >
+      <div className="wirdi-modal-enter wirdi-card w-full max-w-xl overflow-hidden rounded-[24px] shadow-2xl">
+        <div className="flex items-center gap-2 border-b border-[var(--wirdi-hairline)] bg-[#0d2b22] px-4 py-3 text-white">
+          <Search className="h-4 w-4 text-[#f3dc9b]" />
           <input
             autoFocus
-            type="text"
+            type="search"
+            enterKeyHint="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="ابحث باسم السورة، رقم الصفحة (1–604)، رقم الآية (2:255) أو كلمة من القرآن..."
@@ -54,7 +68,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1 text-emerald-100 hover:bg-white/10"
+            aria-label="إغلاق البحث"
+            className="rounded-full p-1.5 text-emerald-100 hover:bg-white/10"
           >
             <X className="h-4 w-4" />
           </button>

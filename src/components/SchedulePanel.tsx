@@ -69,7 +69,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       {/* Clean 3-pill Switcher */}
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#d9c59a] bg-white p-1.5 shadow-xs">
+      <div className="wirdi-card flex items-center justify-between gap-1.5 rounded-2xl p-1.5">
         <button
           type="button"
           onClick={() => setSubTab('week')}

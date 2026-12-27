@@ -216,7 +216,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
 
         {/* Expanded Smart Controls Drawer */}
         {expanded ? (
-          <div className="mt-3 space-y-3 border-t border-white/15 pt-3 text-xs">
+          <div className="wirdi-sheet-enter mt-3 space-y-3 border-t border-white/15 pt-3 text-xs">
             {/* Mobile Reciter Switcher + Modes */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="flex flex-col gap-1">

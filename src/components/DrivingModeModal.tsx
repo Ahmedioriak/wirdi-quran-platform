@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Car, Pause, Play, RotateCcw, SkipBack, X } from 'lucide-react';
 import { getSurahInfo } from '../data/quranMeta';
 import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
@@ -14,13 +14,22 @@ interface DrivingModeModalProps {
  * with only 3 giant thumb-friendly buttons for effortless control in the car or on a walk.
  */
 export const DrivingModeModal: React.FC<DrivingModeModalProps> = ({ open, onClose, snapshot }) => {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const surah = getSurahInfo(snapshot.surahNumber);
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-between bg-[#071511] px-5 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] text-white"
+      className="wirdi-sheet-enter fixed inset-0 z-50 flex flex-col justify-between bg-[#071511] px-5 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] text-white"
       role="dialog"
       aria-modal="true"
       aria-label="وضع القيادة والمشي"

@@ -51,7 +51,7 @@ export const RecitersPanel: React.FC<RecitersPanelProps> = ({
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <div className="rounded-3xl border border-[#d9c59a] bg-gradient-to-l from-[#0f2e25] to-[#1a493b] p-5 text-white shadow-md">
+      <div className="wirdi-hero-surface rounded-[24px] p-5 text-white">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#f6de9b]">

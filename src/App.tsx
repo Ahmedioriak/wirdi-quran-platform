@@ -332,7 +332,7 @@ export function App() {
     <div
       className={
         isMushafActive
-          ? 'flex h-[100dvh] flex-col overflow-hidden bg-[var(--wirdi-bg)] text-[var(--wirdi-ink)]'
+          ? 'flex h-[100dvh] flex-col overflow-hidden overscroll-y-contain bg-[var(--wirdi-bg)] text-[var(--wirdi-ink)]'
           : 'flex min-h-[100dvh] flex-col bg-[var(--wirdi-bg)] text-[var(--wirdi-ink)]'
       }
     >
@@ -377,7 +377,7 @@ export function App() {
                       key={tab.id}
                       type="button"
                       onClick={() => selectTab(tab.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ${
                         active
                           ? 'bg-[#0d2b22] text-[#f3dc9b] shadow-xs dark:bg-[#d9ae4e] dark:text-[#081c16]'
                           : 'text-[var(--wirdi-ink-muted)] hover:text-[var(--wirdi-ink)]'
@@ -438,7 +438,7 @@ export function App() {
                     key={tab.id}
                     type="button"
                     onClick={() => selectTab(tab.id)}
-                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-semibold transition-all duration-150 ${
+                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-semibold transition-[background-color,color,transform] duration-150 ${
                       active
                         ? 'bg-[#0d2b22] text-[#f3dc9b] shadow-xs dark:bg-[#d9ae4e] dark:text-[#081c16]'
                         : 'text-[var(--wirdi-ink-muted)] hover:text-[var(--wirdi-ink)]'
@@ -596,7 +596,7 @@ export function App() {
         {/* TAB 4: MORE (المزيد — Reciters, Offline & Sync, SRS & Stats, Mushaf Verifier) */}
         {!settings.focusMode && mainTab === 'more' ? (
           <div className="space-y-4">
-            <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-1.5 rounded-2xl border border-[#d9c59a] bg-white p-1.5 shadow-xs">
+            <div className="wirdi-card mx-auto flex max-w-3xl flex-wrap justify-center gap-1.5 rounded-2xl p-1.5">
               <button
                 type="button"
                 onClick={() => setMoreTab('reciters')}

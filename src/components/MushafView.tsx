@@ -434,6 +434,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
             <span className="text-[#5c6d66]">ص</span>
             <input
               type="number"
+              inputMode="numeric"
               min={1}
               max={TOTAL_PAGES}
               value={pageNumber}
@@ -442,7 +443,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 if (v >= 1 && v <= TOTAL_PAGES) onChangePage(v);
               }}
               aria-label="رقم الصفحة"
-              className="w-10 bg-transparent text-center font-bold text-[#0f2e25] focus:outline-hidden"
+              className="tabular-nums w-10 bg-transparent text-center font-bold text-[#0f2e25] focus:outline-hidden"
             />
             <span className="text-[#7c8c85]">/{TOTAL_PAGES}</span>
           </div>
