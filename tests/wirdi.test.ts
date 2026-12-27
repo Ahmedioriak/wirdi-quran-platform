@@ -15,7 +15,8 @@ import {
   TOTAL_PAGES,
   TOTAL_SURAHS,
 } from '../src/data/quranMeta';
-import { verifyMushafPageData } from '../src/services/mushafVerifier';
+import { verifyMushafPageData, wasComparedWithReference } from '../src/services/mushafVerifier';
+import { countAr, DAYS, formatDuration, plain, surahName } from '../src/lib/format';
 import {
   calculatePeriodStats,
   computeNextReview,
@@ -299,5 +300,26 @@ describe('Automatic Per-Task Smart Reminders & Calendar Export', () => {
     expect(ics).toContain('UID:wirdi-weekly-kahf@wirdi.app');
     expect(ics).toContain('BEGIN:VALARM');
     expect(ics).toContain('END:VCALENDAR');
+  });
+});
+
+describe('Interface text helpers', () => {
+  it('removes vowel marks from surah names only', () => {
+    expect(surahName(2)).toBe('البقرة');
+    expect(plain('إنجاز 30 يوماً من سورة البَقَرَة')).toBe('إنجاز 30 يوماً من سورة البقرة');
+  });
+
+  it('counts Arabic nouns correctly', () => {
+    expect([1, 2, 3, 10, 11, 120].map((n) => countAr(n, DAYS))).toEqual([
+      'يوم واحد', 'يومان', '3 أيام', '10 أيام', '11 يوماً', '120 يوماً',
+    ]);
+    expect(formatDuration(75)).toBe('1 س 15 د');
+  });
+});
+
+describe('Mushaf verification honesty', () => {
+  it('does not claim a comparison when the reference text was unavailable', () => {
+    const page = { pageNumber: 1, verses: [], juzNumber: 1, hizbNumber: 1, rubElHizbNumber: 1, lineCount: 0, fetchedAt: 0, source: 'quran.com-v4' } as MushafPageRecord;
+    expect(wasComparedWithReference(verifyMushafPageData(page, null))).toBe(false);
   });
 });

@@ -55,7 +55,11 @@ export async function generateAyahShareCardBlob(opts: AyahCardOptions): Promise<
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
   try {
-    await document.fonts.ready;
+    /* Canvas does not trigger font loading by itself */
+    await Promise.all([
+      document.fonts.load('600 34px "Reem Kufi"', 'سورة'),
+      document.fonts.load('400 40px "Amiri Quran"', 'بسم'),
+    ]);
   } catch {
     // Proceed with loaded fonts
   }
@@ -124,9 +128,9 @@ export async function generateAyahShareCardBlob(opts: AyahCardOptions): Promise<
   ctx.stroke();
 
   ctx.fillStyle = isSepia ? '#0f2e25' : '#f6de9b';
-  ctx.font = '700 32px Cairo, system-ui, sans-serif';
+  ctx.font = '600 34px "Reem Kufi", "Readex Pro", sans-serif';
   ctx.fillText(
-    `سورة ${surah.nameAr}  •  الآية ${toArabicIndicDigits(opts.ayahNumber)}`,
+    `سورة ${surah.nameAr.replace(/[\u064B-\u0652\u0670]/g, '')}، الآية ${toArabicIndicDigits(opts.ayahNumber)}`,
     width / 2,
     pillY + pillH / 2 + 2,
   );
@@ -138,7 +142,7 @@ export async function generateAyahShareCardBlob(opts: AyahCardOptions): Promise<
   let lines: string[] = [];
 
   while (fontSize >= 30) {
-    ctx.font = `400 ${fontSize}px "Amiri Quran", "Noto Naskh Arabic", serif`;
+    ctx.font = `400 ${fontSize}px "Amiri Quran", serif`;
     lines = wrapArabicLines(ctx, cleanText, maxTextWidth, 13);
     if (lines.length * (fontSize * 1.85) <= 760) break;
     fontSize -= 4;
@@ -149,7 +153,7 @@ export async function generateAyahShareCardBlob(opts: AyahCardOptions): Promise<
   let startY = 230 + (820 - totalTextHeight) / 2 + lineHeight / 2;
 
   ctx.fillStyle = isSepia ? '#1f170c' : '#faf4e6';
-  ctx.font = `400 ${fontSize}px "Amiri Quran", "Noto Naskh Arabic", serif`;
+  ctx.font = `400 ${fontSize}px "Amiri Quran", serif`;
   for (const line of lines) {
     ctx.fillText(line, width / 2, startY);
     startY += lineHeight;
@@ -176,7 +180,7 @@ export async function generateAyahShareCardBlob(opts: AyahCardOptions): Promise<
   }
 
   ctx.fillStyle = isSepia ? '#0f2e25' : '#f6de9b';
-  ctx.font = '800 30px Cairo, system-ui, sans-serif';
+  ctx.font = '600 30px "Reem Kufi", "Readex Pro", sans-serif';
   ctx.fillText('منصة وِردي للقرآن الكريم', width / 2, height - 86);
 
   return new Promise<Blob>((resolve, reject) => {

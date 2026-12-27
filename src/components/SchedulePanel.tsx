@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, CalendarRange, CheckCircle2, Infinity as InfinityIcon, Sparkles, Volume2 } from 'lucide-react';
+import { Check, Play } from 'lucide-react';
 import type { ReviewLogRecord, SrsCardRecord } from '../db/wirdiDb';
 import {
   buildContinuousSchedule,
@@ -11,7 +11,9 @@ import {
   type PeriodTaskItem,
 } from '../services/continuousPlan';
 import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
-import { formatShortArabicTime } from './HomeDashboard';
+import { countAr, DAYS, formatDuration, pageSpan, plain } from '../lib/format';
+import { KhatmaStrip } from './KhatmaStrip';
+import { Button, cx, IconButton, Progress, Section, Segmented } from './ui';
 
 interface SchedulePanelProps {
   audioSnap: AudioEngineSnapshot;
@@ -20,13 +22,16 @@ interface SchedulePanelProps {
   onPlanMutated: () => void;
 }
 
+const DAY_NAME = new Intl.DateTimeFormat('ar', { weekday: 'long' });
+const DAY_DATE = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long' });
+
 export const SchedulePanel: React.FC<SchedulePanelProps> = ({
   audioSnap,
   onOpenMushafPage,
   refreshSignal,
   onPlanMutated,
 }) => {
-  const [subTab, setSubTab] = useState<'week' | 'month' | 'guide'>('week');
+  const [tab, setTab] = useState<'week' | 'month' | 'method'>('week');
   const [plan, setPlan] = useState<ContinuousPlanConfig>(DEFAULT_CONTINUOUS_PLAN);
   const [cards, setCards] = useState<SrsCardRecord[]>([]);
   const [logs, setLogs] = useState<ReviewLogRecord[]>([]);
@@ -51,105 +56,116 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
   );
 
   const handlePlayPeriod = async (t: PeriodTaskItem) => {
+    if (t.startPage) onOpenMushafPage(t.startPage);
     if (t.surahNumber) {
-      if (t.startPage) onOpenMushafPage(t.startPage);
       await audioEngine.playSurah(t.surahNumber, { mode: 'surah' });
     } else if (t.startHalfHizb) {
-      if (t.startPage) onOpenMushafPage(t.startPage);
       await audioEngine.playHalfHizb(t.startHalfHizb, t.spanHalfHizbs ?? plan.dailyHalfHizbs);
     }
   };
 
   const handleCompletePeriod = async (t: PeriodTaskItem) => {
-    const updated = await markPeriodTaskCompleted(plan, t.id);
-    setPlan(updated);
+    setPlan(await markPeriodTaskCompleted(plan, t.id));
     onPlanMutated();
   };
 
+  const today = Date.now();
+  const maxMin = Math.max(1, ...schedule.weeklyTable.map((r) => r.estimatedMin));
+
+  const taskRow = (t: PeriodTaskItem) => {
+    const pct =
+      t.progressTarget && t.progressTarget > 0
+        ? Math.min(100, Math.round(((t.progressCurrent ?? 0) / t.progressTarget) * 100))
+        : null;
+    return (
+      <li key={t.id} className="p-4">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h3 className={cx('text-sm leading-relaxed font-medium', t.completed && 'text-ink-2')}>{plain(t.title)}</h3>
+            <p className="mt-1 text-[13px] leading-relaxed text-ink-2">{plain(t.subtitle)}</p>
+          </div>
+          <IconButton
+            label={`شغّل: ${plain(t.title)}`}
+            onClick={() => void handlePlayPeriod(t)}
+            className="bg-primary-soft text-primary-ink"
+          >
+            <Play className="size-4 fill-current" />
+          </IconButton>
+        </div>
+        {pct !== null ? (
+          <div className="mt-3">
+            <Progress value={pct} label={t.title} />
+            <p className="tabular mt-1.5 text-xs text-ink-2">
+              {t.progressCurrent} من {t.progressTarget} {t.progressUnit}
+            </p>
+          </div>
+        ) : null}
+        {t.completed ? (
+          <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-primary-ink">
+            <Check className="size-4" />
+            أُنجزت
+          </p>
+        ) : t.period === 'weekly' ? (
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => void handleCompletePeriod(t)}>
+            سجّل الإنجاز
+          </Button>
+        ) : null}
+      </li>
+    );
+  };
+
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      {/* Clean 3-pill Switcher */}
-      <div className="wirdi-card flex items-center justify-between gap-1.5 rounded-2xl p-1.5">
-        <button
-          type="button"
-          onClick={() => setSubTab('week')}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
-            subTab === 'week' ? 'bg-[#0f2e25] text-[#f6de9b]' : 'text-[#5c6d66] hover:bg-[#f6f1e6]'
-          }`}
-        >
-          <CalendarDays className="h-4 w-4" />
-          <span>الأسبوع (7 أيام)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('month')}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
-            subTab === 'month' ? 'bg-[#0f2e25] text-[#f6de9b]' : 'text-[#5c6d66] hover:bg-[#f6f1e6]'
-          }`}
-        >
-          <CalendarRange className="h-4 w-4" />
-          <span>الشهر والختمة</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('guide')}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
-            subTab === 'guide' ? 'bg-[#0f2e25] text-[#f6de9b]' : 'text-[#5c6d66] hover:bg-[#f6f1e6]'
-          }`}
-        >
-          <Sparkles className="h-4 w-4" />
-          <span>نظام الخطة</span>
-        </button>
-      </div>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <Segmented
+        label="عرض الخطة"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'week', label: 'الأسبوع' },
+          { value: 'month', label: 'الختمة' },
+          { value: 'method', label: 'طريقة الخطة' },
+        ]}
+      />
 
-      {/* Sub-view 1: Weekly 7-Day Table + Weekly Tasks */}
-      {subTab === 'week' ? (
-        <div className="space-y-4">
-          <div className="rounded-3xl border border-[#d9c59a] bg-white p-4 shadow-xs">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#0f2e25]">
-                جدول الـ 7 أيام ({schedule.unitOption.labelAr} يومياً)
-              </h2>
-              <span className="rounded-full bg-[#f2e8d0] px-2.5 py-0.5 text-xs font-bold text-[#0f2e25]">
-                {formatShortArabicTime(schedule.weeklyTotalMin)}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead>
-                  <tr className="border-b border-[#d9c59a] text-[#5c6d66]">
-                    <th className="py-2 pl-2">اليوم</th>
-                    <th className="py-2 pl-2">الجديد (×2)</th>
-                    <th className="py-2 pl-2">المراجعة</th>
-                    <th className="py-2">الوقت</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {schedule.weeklyTable.map((row) => (
-                    <tr
-                      key={row.dayIndex}
-                      className={`border-b border-[#f3ebd9] last:border-0 ${row.isToday ? 'bg-[#fdf3db]/70 font-bold' : ''}`}
-                    >
-                      <td className="py-2.5 pl-2 whitespace-nowrap text-[#0f2e25]">
-                        {row.dayNameAr} {row.isToday ? '(اليوم)' : ''}
-                      </td>
-                      <td className="py-2.5 pl-2">
+      {tab === 'week' ? (
+        <>
+          <Section
+            title="الأيام السبعة القادمة"
+            hint={`${schedule.unitOption.labelAr} يومياً، ومجموعها ${formatDuration(schedule.weeklyTotalMin)}`}
+          >
+            <ol className="card divide-y divide-line overflow-hidden">
+              {schedule.weeklyTable.map((row, offset) => {
+                const d = new Date(today + offset * 86_400_000);
+                return (
+                  <li key={row.dayIndex} className={cx('p-4', row.isToday && 'bg-accent-soft')}>
+                    <div className="flex items-start gap-3">
+                      <div className="w-18 shrink-0 sm:w-28">
+                        <div className="text-sm font-semibold">{row.isToday ? 'اليوم' : DAY_NAME.format(d)}</div>
+                        <div className="tabular mt-0.5 text-xs text-ink-2">{DAY_DATE.format(d)}</div>
+                      </div>
+                      <div className="min-w-0 flex-1">
                         <button
                           type="button"
                           onClick={() =>
                             void audioEngine.playHalfHizb(row.newSegment.startHalfHizb, row.newSegment.spanHalfHizbs)
                           }
-                          className="font-bold text-[#0f2e25] underline decoration-[#c8a863]"
+                          aria-label={`شغّل ${row.newSegment.shortCodeAr}`}
+                          className="group relative block text-start after:absolute after:-inset-1.5"
                         >
-                          {row.newSegment.shortCodeAr}
+                          <span className="flex items-center gap-1.5 text-sm font-semibold group-hover:text-primary-ink">
+                            {row.newSegment.shortCodeAr}
+                            <Play className="size-3 fill-current text-primary" />
+                          </span>
+                          <span className="tabular mt-0.5 block text-xs leading-relaxed text-ink-2">
+                            {plain(row.newSegment.surahRangeAr)}،{' '}
+                            <span className="whitespace-nowrap">
+                              {pageSpan(row.newSegment.startPage, row.newSegment.endPage)}
+                            </span>
+                          </span>
                         </button>
-                      </td>
-                      <td className="py-2.5 pl-2">
-                        {row.reviews.length === 0 ? (
-                          <span className="text-[#8a9892]">—</span>
-                        ) : (
-                          <div className="flex flex-wrap gap-1">
+                        {row.reviews.length > 0 ? (
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                            <span className="text-ink-2">ومراجعة</span>
                             {row.reviews.map((rv) => (
                               <button
                                 key={`${rv.segment.startHalfHizb}-${rv.stageDayNumber}`}
@@ -157,148 +173,114 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
                                 onClick={() =>
                                   void audioEngine.playHalfHizb(rv.segment.startHalfHizb, rv.segment.spanHalfHizbs)
                                 }
-                                className="rounded-md bg-[#f2e8d0] px-1.5 py-0.5 text-[10px] font-bold text-[#0f2e25]"
+                                aria-label={`شغّل ${rv.stageLabelAr}: ${rv.segment.shortCodeAr}`}
+                                className="relative rounded-lg bg-primary-soft px-2 py-1 font-medium text-primary-ink after:absolute after:-inset-1.5 hover:bg-sunken"
                               >
-                                {rv.segment.shortCodeAr} (ي{rv.stageDayNumber})
+                                {rv.segment.shortCodeAr}
                               </button>
                             ))}
                           </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 whitespace-nowrap font-bold text-[#7a560f]">
-                        {formatShortArabicTime(row.estimatedMin)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                        ) : null}
+                      </div>
+                      <div className="w-16 shrink-0 text-end">
+                        <div className="tabular text-xs font-medium">{formatDuration(row.estimatedMin)}</div>
+                        <div className="mt-1.5 flex h-1.5 justify-start overflow-hidden rounded-full bg-sunken" aria-hidden="true">
+                          <span
+                            className={cx('rounded-full', row.isToday ? 'bg-accent' : 'bg-primary')}
+                            style={{ width: `${(row.estimatedMin / maxMin) * 100}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </Section>
 
-          <div className="rounded-3xl border border-[#d9c59a] bg-white p-4 shadow-xs">
-            <h3 className="mb-2.5 text-sm font-extrabold text-[#0f2e25]">المهام الأسبوعية (تتجدد كل أسبوع ♾️)</h3>
-            <div className="space-y-2">
-              {schedule.weeklyTasks.map((t) => (
-                <div
-                  key={t.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#fdfaf2] p-3"
-                >
-                  <div>
-                    <div className="text-xs font-extrabold text-[#0f2e25]">{t.title}</div>
-                    <div className="text-[11px] text-[#5c6d66]">{t.subtitle}</div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void handlePlayPeriod(t)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-[#0f2e25] px-2.5 py-1.5 text-[11px] font-bold text-[#f6de9b]"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                      <span>شغّل</span>
-                    </button>
-                    {!t.completed ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleCompletePeriod(t)}
-                        className="rounded-xl border border-emerald-700/30 bg-white px-2.5 py-1.5 text-[11px] font-bold text-emerald-900"
-                      >
-                        تم
-                      </button>
-                    ) : (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                    )}
-                  </div>
+          <Section title="مهام الأسبوع" hint="تتجدد كل أسبوع">
+            <ul className="card divide-y divide-line">{schedule.weeklyTasks.map(taskRow)}</ul>
+          </Section>
+        </>
+      ) : null}
+
+      {tab === 'month' ? (
+        <>
+          <Section
+            title={`الختمة ${schedule.khatmaCycle}`}
+            hint={`تختم كل ${countAr(schedule.unitOption.khatmaDays, DAYS)} بهذا المقدار`}
+          >
+            <div className="card p-4 sm:p-5">
+              <KhatmaStrip segment={schedule.todaySegment} percent={schedule.khatmaPercent} numbered />
+              <div className="mt-4 flex gap-5 text-xs text-ink-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-3 rounded-[4px] bg-primary" />
+                  أنجزته
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-3 rounded-[4px] bg-accent" />
+                  ورد اليوم
+                </span>
+              </div>
+            </div>
+          </Section>
+          <Section title="مهام الشهر" hint={`بقي ${formatDuration(schedule.monthlyRemainingMin)} هذا الشهر`}>
+            <ul className="card divide-y divide-line">{schedule.monthlyTasks.map(taskRow)}</ul>
+          </Section>
+        </>
+      ) : null}
+
+      {tab === 'method' ? (
+        <>
+          <section className="on-ground rounded-[1.75rem] bg-ground p-6 text-on-ground sm:p-8">
+            <h2 className="font-kufi text-2xl leading-snug font-semibold">سبع مرات على ثلاثين يوماً</h2>
+            <p className="mt-2 max-w-prose text-sm leading-loose text-on-ground-2">
+              لا تُعِد المقطع عشرات المرات في يوم واحد، ولا تتركه بعد أول سماع. عُد إليه على فترات تتباعد، ولا تنتظر
+              حفظه كاملاً لتنتقل إلى ما بعده.
+            </p>
+            {/* Real spacing: the gap between stops is the gap between days */}
+            <ol className="relative mt-8 mb-2 h-16" aria-label="مواعيد الاستماع">
+              <span aria-hidden="true" className="absolute inset-x-2 top-3 h-0.5 bg-white/25" />
+              {HALF_HIZB_REPEAT_SCHEDULE.map((s) => {
+                const x = (Math.log(s.dayNumber) / Math.log(30)) * 92;
+                return (
+                  <li key={s.dayNumber} className="absolute top-0 flex w-8 flex-col items-center" style={{ insetInlineStart: `${x}%` }}>
+                    <span className="tabular flex size-6 items-center justify-center rounded-full bg-accent text-xs font-semibold text-on-accent">
+                      {s.listensRequired}
+                    </span>
+                    <span className="tabular mt-1.5 text-center text-xs leading-tight whitespace-nowrap">
+                      يوم
+                      <br />
+                      {s.dayNumber}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="mt-4 text-xs text-on-ground-2">الرقم داخل الدائرة هو عدد مرات الاستماع في ذلك اليوم.</p>
+          </section>
+
+          <Section title="ثلاث صور للاستماع">
+            <dl className="card divide-y divide-line">
+              {[
+                ['استماع خلفي', 'أثناء العمل والانشغال، ليألف سمعك المقطع.'],
+                ['استماع مركّز', 'تتابع مع القارئ في المصحف.'],
+                ['استرجاع', 'يتوقف القارئ وتكمل الآية بنفسك.'],
+              ].map(([term, desc]) => (
+                <div key={term} className="px-4 py-3.5">
+                  <dt className="text-sm font-semibold">{term}</dt>
+                  <dd className="mt-0.5 text-[13px] leading-relaxed text-ink-2">{desc}</dd>
                 </div>
               ))}
-            </div>
-          </div>
-        </div>
-      ) : null}
+            </dl>
+          </Section>
 
-      {/* Sub-view 2: Monthly Continuous Goals & Khatma */}
-      {subTab === 'month' ? (
-        <div className="rounded-3xl border border-[#d9c59a] bg-white p-4 shadow-xs sm:p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#0f2e25]">
-              <InfinityIcon className="h-4 w-4 text-[#b88a2d]" />
-              <span>المهام الشهرية المستمرة — الختمة #{schedule.khatmaCycle}</span>
-            </h2>
-            <span className="rounded-full bg-[#0f2e25] px-2.5 py-0.5 text-xs font-bold text-[#f6de9b]">
-              {schedule.khatmaPercent}%
-            </span>
-          </div>
-
-          <div className="space-y-3">
-            {schedule.monthlyTasks.map((t) => {
-              const pct =
-                t.progressTarget && t.progressTarget > 0
-                  ? Math.min(100, Math.round(((t.progressCurrent ?? 0) / t.progressTarget) * 100))
-                  : null;
-              return (
-                <div key={t.id} className="rounded-2xl border border-[#efe5cf] bg-[#fdfaf2] p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-extrabold text-[#0f2e25]">{t.title}</div>
-                      <div className="mt-0.5 text-[11px] text-[#5c6d66]">{t.subtitle}</div>
-                    </div>
-                    <span className="shrink-0 rounded-lg bg-white px-2 py-0.5 text-[11px] font-bold text-[#7a560f]">
-                      {formatShortArabicTime(t.estimatedMin)}
-                    </span>
-                  </div>
-                  {pct !== null ? (
-                    <div className="mt-2">
-                      <div className="mb-1 flex justify-between text-[10px] font-bold text-[#5c6d66]">
-                        <span>
-                          {t.progressCurrent} / {t.progressTarget} {t.progressUnit}
-                        </span>
-                        <span>{pct}%</span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#e8dec9]">
-                        <div className="h-full rounded-full bg-[#0f2e25]" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
-
-      {/* Sub-view 3: Simple Plan Guide & Golden Rule */}
-      {subTab === 'guide' ? (
-        <div className="space-y-3 rounded-3xl border border-[#d9c59a] bg-white p-5 shadow-xs">
-          <div className="rounded-2xl bg-[#0f2e25] p-4 text-white">
-            <h3 className="text-sm font-extrabold text-[#f6de9b]">قاعدتك الذهبية</h3>
-            <p className="mt-1 text-xs leading-relaxed text-emerald-50">
-              لا تترك المقطع بعد سماعه، ولا تعِد المقطع عشرات المرات في يوم واحد. وزّع الاستماع على الأيام (1، 2، 4، 7،
-              14، 30)، وارجع إليه بعد فترات متزايدة — ولا تنتظر حتى تحفظ المقطع بالكامل لتنتقل للتالي.
+          <Section title="ماذا تتوقع">
+            <p className="card p-4 text-sm leading-loose">
+              بعد أسبوع تألف المقطع، وبعد شهر تتذكر تسلسل آياته. أما الحفظ الفعلي فيحتاج إلى أن تختبر نفسك بالتسميع.
             </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl bg-[#fdfaf2] p-3.5">
-              <h4 className="text-xs font-extrabold text-[#0f2e25]">جدول الـ 7 استماعات لكل مقطع:</h4>
-              <ul className="mt-2 space-y-1 text-xs text-[#3b4c45]">
-                {HALF_HIZB_REPEAT_SCHEDULE.map((s) => (
-                  <li key={s.dayNumber}>• {s.labelAr}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="rounded-2xl bg-[#fdfaf2] p-3.5">
-              <h4 className="text-xs font-extrabold text-[#0f2e25]">صور الاستماع الثلاث والنتيجة المتوقعة:</h4>
-              <ul className="mt-2 space-y-1 text-xs text-[#3b4c45]">
-                <li>• <strong>استماع خلفي:</strong> أثناء العمل والانشغال.</li>
-                <li>• <strong>استماع مركّز:</strong> متابعة مع القارئ.</li>
-                <li>• <strong>استرجاع:</strong> توقف القارئ وتكمل الآية بنفسك.</li>
-                <li className="pt-1 text-[11px] text-[#5c6d66]">
-                  بعد أسبوع: ألفة • بعد شهر: تذكر تسلسل الآيات • الحفظ الفعلي يحتاج اختبار التسميع.
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
+          </Section>
+        </>
       ) : null}
     </div>
   );

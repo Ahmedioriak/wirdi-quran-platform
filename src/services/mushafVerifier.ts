@@ -384,6 +384,11 @@ export function verifyMushafPageData(
  * Runs a live end-to-end verification on a Mushaf page by fetching both sources in parallel
  * and persisting the verification status in Dexie.
  */
+/** True only when the page was actually compared with the independent reference text. */
+export function wasComparedWithReference(report: PageVerificationReport): boolean {
+  return !report.secondarySource.startsWith('unavailable');
+}
+
 export async function runLivePageVerification(pageNumber: number): Promise<PageVerificationReport> {
   const [primaryPage, secondaryAyahs] = await Promise.all([
     getMushafPage(pageNumber),
@@ -394,7 +399,8 @@ export async function runLivePageVerification(pageNumber: number): Promise<PageV
 
   await db.pages.update(pageNumber, {
     verifiedAt: report.checkedAt,
-    verificationPassed: report.publishGatePassed,
+    /* Without the independent text there was no comparison, so the page is not recorded as verified */
+    verificationPassed: secondaryAyahs ? report.publishGatePassed : undefined,
   });
 
   return report;

@@ -1,0 +1,135 @@
+import React, { Suspense } from 'react';
+import {
+  BellRing,
+  Car,
+  ChevronLeft,
+  Download,
+  Headphones,
+  Info,
+  Loader,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
+import type { AudioEngineSnapshot } from '../services/audioEngine';
+import type { ReminderConfig } from '../services/reminderService';
+import { AboutPanel } from './AboutPanel';
+import { BackupPanel } from './BackupPanel';
+import { OfflinePanel } from './OfflinePanel';
+import { RecitersPanel } from './RecitersPanel';
+import { RemindersPanel } from './RemindersPanel';
+import { Section, Segmented } from './ui';
+
+const VerifierPanel = React.lazy(() => import('./VerifierPanel').then((m) => ({ default: m.VerifierPanel })));
+
+export type MorePageId = 'reciters' | 'offline' | 'reminders' | 'backup' | 'verifier' | 'about';
+export type ThemeMode = 'light' | 'sepia' | 'dark';
+
+export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
+  { value: 'light', label: 'نهاري' },
+  { value: 'sepia', label: 'ورقي' },
+  { value: 'dark', label: 'ليلي' },
+];
+
+export const MORE_TITLES: Record<MorePageId, string> = {
+  reciters: 'القرّاء',
+  offline: 'الاستماع دون إنترنت',
+  reminders: 'التنبيهات',
+  backup: 'النسخ والنقل بين الأجهزة',
+  verifier: 'مطابقة نص المصحف',
+  about: 'المصادر والتراخيص',
+};
+
+interface MorePanelProps {
+  page: MorePageId | null;
+  onNavigate: (page: MorePageId | null) => void;
+  themeMode: ThemeMode;
+  onChangeTheme: (theme: ThemeMode) => void;
+  onOpenDrivingMode: () => void;
+  audioSnap: AudioEngineSnapshot;
+  currentPage: number;
+  reminder: ReminderConfig;
+  onUpdateReminder: (next: ReminderConfig) => void;
+}
+
+export const MorePanel: React.FC<MorePanelProps> = ({
+  page,
+  onNavigate,
+  themeMode,
+  onChangeTheme,
+  onOpenDrivingMode,
+  audioSnap,
+  currentPage,
+  reminder,
+  onUpdateReminder,
+}) => {
+  if (page) {
+    return (
+      <div>
+        {page === 'reciters' ? (
+          <RecitersPanel
+            activeReciterId={audioSnap.reciter.id}
+            currentPage={currentPage}
+            currentSurah={audioSnap.surahNumber}
+          />
+        ) : null}
+        {page === 'offline' ? <OfflinePanel currentPage={currentPage} activeReciterId={audioSnap.reciter.id} /> : null}
+        {page === 'reminders' ? <RemindersPanel reminder={reminder} onUpdateReminder={onUpdateReminder} /> : null}
+        {page === 'backup' ? <BackupPanel /> : null}
+        {page === 'about' ? <AboutPanel /> : null}
+        {page === 'verifier' ? (
+          <Suspense fallback={<Loader className="mx-auto my-16 size-6 animate-spin text-primary" aria-label="جارٍ التحميل" />}>
+            <VerifierPanel initialPage={currentPage} />
+          </Suspense>
+        ) : null}
+      </div>
+    );
+  }
+
+  const row = (title: string, hint: string, icon: React.ReactNode, onClick: () => void) => (
+    <li key={title}>
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex w-full items-center gap-3.5 px-4 py-3.5 text-start active:scale-100! hover:bg-primary-soft"
+      >
+        <span className="text-primary">{icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">{title}</span>
+          <span className="mt-0.5 block truncate text-xs text-ink-2">{hint}</span>
+        </span>
+        <ChevronLeft className="size-5 shrink-0 text-ink-2" />
+      </button>
+    </li>
+  );
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <Section title="المظهر">
+        <Segmented label="المظهر" value={themeMode} onChange={onChangeTheme} options={THEME_OPTIONS} />
+      </Section>
+      <Section title="التلاوة">
+        <ul className="card divide-y divide-line overflow-hidden">
+          {row('القرّاء', audioSnap.reciter.nameAr, <Headphones className="size-5" />, () => onNavigate('reciters'))}
+          {row('الاستماع دون إنترنت', 'نزّل صفحات وردك أو القرآن كاملاً', <Download className="size-5" />, () =>
+            onNavigate('offline'),
+          )}
+          {row('وضع القيادة', 'أزرار كبيرة بلا قراءة', <Car className="size-5" />, onOpenDrivingMode)}
+        </ul>
+      </Section>
+      <Section title="التطبيق">
+        <ul className="card divide-y divide-line overflow-hidden">
+          {row('التنبيهات', reminder.enabled ? 'مفعّلة' : 'متوقفة', <BellRing className="size-5" />, () =>
+            onNavigate('reminders'),
+          )}
+          {row('النسخ والنقل بين الأجهزة', 'احفظ تقدمك أو انقله', <Smartphone className="size-5" />, () =>
+            onNavigate('backup'),
+          )}
+          {row('مطابقة نص المصحف', 'قارن أي صفحة بالمصدر المرجعي', <ShieldCheck className="size-5" />, () =>
+            onNavigate('verifier'),
+          )}
+          {row('المصادر والتراخيص', 'من أين يأتي النص والصوت', <Info className="size-5" />, () => onNavigate('about'))}
+        </ul>
+      </Section>
+    </div>
+  );
+};

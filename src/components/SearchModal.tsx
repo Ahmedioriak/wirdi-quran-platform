@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Bookmark, BookOpen, Search, X } from 'lucide-react';
+import { Bookmark, Search } from 'lucide-react';
 import { db, type BookmarkRecord } from '../db/wirdiDb';
 import { searchQuranUnified, type SearchHit } from '../services/quranApi';
+import { plain } from '../lib/format';
+import { Empty, Sheet } from './ui';
 
 interface SearchModalProps {
   open: boolean;
@@ -18,132 +20,112 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
   useEffect(() => {
     if (!open) return;
     void db.bookmarks.orderBy('createdAt').reverse().toArray().then(setBookmarks);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const trimmed = query.trim();
     if (!trimmed) {
       setHits([]);
+      setLoading(false);
       return;
     }
+    let cancelled = false;
+    setLoading(true);
     const timer = setTimeout(() => {
-      setLoading(true);
       void searchQuranUnified(trimmed)
-        .then(setHits)
-        .finally(() => setLoading(false));
+        .then((r) => {
+          if (!cancelled) setHits(r);
+        })
+        .catch(() => {
+          if (!cancelled) setHits([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
     }, 260);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query, open]);
 
-  if (!open) return null;
+  const row = (key: string, title: string, subtitle: string, page: number, verseKey?: string) => (
+    <li key={key}>
+      <button
+        type="button"
+        onClick={() => {
+          onSelectLocation(page, verseKey);
+          onClose();
+        }}
+        className="flex w-full items-start justify-between gap-3 px-4 py-3 text-start active:scale-100! hover:bg-primary-soft"
+      >
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold">{title}</span>
+          {subtitle ? <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-2">{subtitle}</span> : null}
+        </span>
+        <span className="tabular shrink-0 pt-0.5 text-[13px] text-ink-2">صفحة {page}</span>
+      </button>
+    </li>
+  );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-3 pt-12 backdrop-blur-xs"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-label="بحث في القرآن والعلامات"
-    >
-      <div className="wirdi-modal-enter wirdi-card w-full max-w-xl overflow-hidden rounded-[24px] shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-[var(--wirdi-hairline)] bg-[#0d2b22] px-4 py-3 text-white">
-          <Search className="h-4 w-4 text-[#f3dc9b]" />
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="بحث في القرآن"
+      className="h-[86dvh] sm:h-[70dvh]!"
+      header={
+        <div className="relative">
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4.5 -translate-y-1/2 text-ink-2" />
           <input
             autoFocus
             type="search"
             enterKeyHint="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ابحث باسم السورة، رقم الصفحة (1–604)، رقم الآية (2:255) أو كلمة من القرآن..."
-            className="flex-1 bg-transparent text-sm text-white placeholder:text-emerald-100/60 focus:outline-hidden"
+            aria-label="ابحث في القرآن"
+            placeholder="سورة، صفحة، 2:255، أو كلمة…"
+            className="field w-full ps-10!"
           />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="إغلاق البحث"
-            className="rounded-full p-1.5 text-emerald-100 hover:bg-white/10"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
-
-        <div className="max-h-[65vh] overflow-y-auto p-4">
-          {loading ? (
-            <p className="py-8 text-center text-xs font-semibold text-[#5c6d66]">جارٍ البحث في المصحف...</p>
-          ) : query.trim() ? (
-            hits.length > 0 ? (
-              <div className="space-y-2">
-                {hits.map((h, idx) => (
-                  <button
-                    key={`${h.type}-${h.pageNumber}-${h.verseKey ?? idx}`}
-                    type="button"
-                    onClick={() => {
-                      onSelectLocation(h.pageNumber, h.verseKey);
-                      onClose();
-                    }}
-                    className="flex w-full items-start justify-between gap-2 rounded-2xl border border-[#d9c59a]/70 bg-white p-3 text-right transition hover:border-[#0f2e25]"
-                  >
-                    <div>
-                      <div className="text-sm font-bold text-[#0f2e25]">{h.title}</div>
-                      <div className="mt-0.5 text-xs text-[#5c6d66]">{h.subtitle}</div>
-                    </div>
-                    <span className="shrink-0 rounded-lg bg-[#f2e8d0] px-2 py-0.5 text-[11px] font-bold text-[#0f2e25]">
-                      ص {h.pageNumber}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="py-8 text-center text-xs text-[#5c6d66]">لا توجد نتائج مطابقة لهذا البحث.</p>
-            )
-          ) : (
-            <div className="space-y-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#0f2e25]">
-                <Bookmark className="h-4 w-4 text-[#b88a2d]" />
-                <span>العلامات المرجعية المحفوظة ({bookmarks.length})</span>
-              </div>
-              {bookmarks.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[#d9c59a] p-5 text-center text-xs text-[#5c6d66]">
-                  لم تحفظ علامات على الآيات بعد. اضغط على أي آية في المصحف لحفظ علامة عليها.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {bookmarks.map((b) => (
-                    <button
-                      key={b.verseKey}
-                      type="button"
-                      onClick={() => {
-                        onSelectLocation(b.pageNumber, b.verseKey);
-                        onClose();
-                      }}
-                      className="flex w-full items-center justify-between rounded-2xl border border-[#d9c59a]/70 bg-white px-3.5 py-2.5 text-right hover:border-[#0f2e25]"
-                    >
-                      <div className="flex items-center gap-2">
-                        <BookOpen className="h-4 w-4 text-[#b88a2d]" />
-                        <div>
-                          <div className="text-sm font-bold text-[#0f2e25]">{b.label}</div>
-                          <div className="text-[11px] text-[#5c6d66]">{b.verseKey}</div>
-                        </div>
-                      </div>
-                      <span className="rounded-lg bg-[#f2e8d0] px-2 py-0.5 text-xs font-bold text-[#0f2e25]">
-                        ص {b.pageNumber}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+      }
+    >
+      <div aria-live="polite" className="pt-1">
+        {query.trim() ? (
+          loading ? (
+            <p className="py-12 text-center text-sm text-ink-2">جارٍ البحث…</p>
+          ) : hits.length > 0 ? (
+            <ul className="card divide-y divide-line overflow-hidden">
+              {hits.map((h, i) =>
+                row(
+                  `${h.type}-${h.pageNumber}-${h.verseKey ?? i}`,
+                  /* Verse hits may hold Quran text: shown exactly as received */
+                  h.type === 'verse' ? h.title : plain(h.title),
+                  plain(h.subtitle).replace(/ • /g, '، '),
+                  h.pageNumber,
+                  h.verseKey,
+                ),
               )}
-            </div>
-          )}
-        </div>
+            </ul>
+          ) : (
+            <Empty icon={<Search className="size-8" />}>
+              لا نتائج. جرّب كلمة أقصر بلا تشكيل، أو اكتب رقم الآية مثل 2:255.
+            </Empty>
+          )
+        ) : bookmarks.length === 0 ? (
+          <Empty icon={<Bookmark className="size-8" />}>
+            علاماتك تظهر هنا. المس أي آية في المصحف ثم اختر «علامة».
+          </Empty>
+        ) : (
+          <>
+            <h3 className="mb-2.5 px-1 text-sm font-medium">علاماتك</h3>
+            <ul className="card divide-y divide-line overflow-hidden">
+              {bookmarks.map((b) => row(b.verseKey, plain(b.label).replace(' — ', '، '), '', b.pageNumber, b.verseKey))}
+            </ul>
+          </>
+        )}
       </div>
-    </div>
+    </Sheet>
   );
 };

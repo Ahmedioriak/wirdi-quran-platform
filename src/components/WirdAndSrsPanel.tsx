@@ -1,14 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  BarChart3,
-  BookOpen,
-  CalendarClock,
-  CheckCircle2,
-  Flame,
-  Play,
-  Sparkles,
-} from 'lucide-react';
+import { BookOpen, CalendarCheck2, Play, ShieldCheck } from 'lucide-react';
 import {
   db,
   type RecallGrade,
@@ -16,13 +7,10 @@ import {
   type SrsCardRecord,
   type StudyMode,
 } from '../db/wirdiDb';
-import {
-  calculatePeriodStats,
-  CORE_MILESTONE_DAYS,
-  recordPageReview,
-  STUDY_MODES,
-} from '../services/spacedRepetition';
-import { getPageStructuralMeta, getSurahInfo, TOTAL_PAGES } from '../data/quranMeta';
+import { calculatePeriodStats, CORE_MILESTONE_DAYS, recordPageReview, STUDY_MODES } from '../services/spacedRepetition';
+import { getPageStructuralMeta, TOTAL_PAGES } from '../data/quranMeta';
+import { countAr, DAYS, DAYS_AFTER, MINUTES, shortDate, surahName, TIMES } from '../lib/format';
+import { Button, cx, Empty, IconButton, Notice, NumberField, Section, Segmented } from './ui';
 
 interface WirdAndSrsPanelProps {
   currentPage: number;
@@ -32,12 +20,16 @@ interface WirdAndSrsPanelProps {
   onPlayPage: (page: number) => void;
 }
 
-const GRADES: Array<{ id: RecallGrade; label: string; color: string }> = [
-  { id: 'again', label: 'نسيان / إعادة', color: 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100' },
-  { id: 'hard', label: 'صعب (تثبيت)', color: 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100' },
-  { id: 'good', label: 'جيد', color: 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100' },
-  { id: 'easy', label: 'متقن', color: 'border-teal-400 bg-teal-50 text-teal-900 hover:bg-teal-100' },
+const GRADES: Array<{ id: RecallGrade; label: string; hint: string; className: string }> = [
+  { id: 'again', label: 'نسيت', hint: 'أعدها قريباً', className: 'bg-danger-soft text-danger' },
+  { id: 'hard', label: 'بصعوبة', hint: 'تحتاج تثبيتاً', className: 'bg-accent-soft text-accent-ink' },
+  { id: 'good', label: 'جيد', hint: 'تذكرتها', className: 'bg-primary-soft text-primary-ink' },
+  { id: 'easy', label: 'متقن', hint: 'بلا تردد', className: 'bg-primary text-on-primary' },
 ];
+
+function pageTitle(c: SrsCardRecord): string {
+  return `صفحة ${c.pageNumber}، سورة ${surahName(getPageStructuralMeta(c.pageNumber).firstSurah)}`;
+}
 
 export const WirdAndSrsPanel: React.FC<WirdAndSrsPanelProps> = ({
   currentPage,
@@ -73,13 +65,9 @@ export const WirdAndSrsPanel: React.FC<WirdAndSrsPanelProps> = ({
 
   const nowMs = Date.now();
   const dueCards = useMemo(
-    () =>
-      cards
-        .filter((c) => c.dueAt <= nowMs)
-        .sort((a, b) => a.dueAt - b.dueAt),
+    () => cards.filter((c) => c.dueAt <= nowMs).sort((a, b) => a.dueAt - b.dueAt),
     [cards, nowMs],
   );
-
   const weakPassages = useMemo(
     () =>
       cards
@@ -87,7 +75,6 @@ export const WirdAndSrsPanel: React.FC<WirdAndSrsPanelProps> = ({
         .sort((a, b) => b.weakScore - a.weakScore || b.lapses - a.lapses),
     [cards],
   );
-
   const upcomingCards = useMemo(
     () =>
       cards
@@ -96,16 +83,8 @@ export const WirdAndSrsPanel: React.FC<WirdAndSrsPanelProps> = ({
         .slice(0, 12),
     [cards, nowMs],
   );
-
-  const periodStats = useMemo(
-    () => calculatePeriodStats(logs, statsWindow),
-    [logs, statsWindow],
-  );
-
-  const maxBucketSessions = useMemo(
-    () => Math.max(1, ...periodStats.dailyBuckets.map((b) => b.sessions)),
-    [periodStats],
-  );
+  const periodStats = useMemo(() => calculatePeriodStats(logs, statsWindow), [logs, statsWindow]);
+  const maxSessions = useMemo(() => Math.max(1, ...periodStats.dailyBuckets.map((b) => b.sessions)), [periodStats]);
 
   const handleRecordGrade = async (grade: RecallGrade) => {
     const durationSec = Math.max(60, sessionMinutes * 60 + Math.round(listeningSecondsThisSession));
@@ -116,334 +95,223 @@ export const WirdAndSrsPanel: React.FC<WirdAndSrsPanelProps> = ({
       durationSec,
       reciterId: currentReciterId,
     });
-    const nextDateStr = new Date(updated.dueAt).toLocaleDateString('ar-EG', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    });
     setFeedbackMsg(
-      `تم تسجيل جلسة صفحة ${updated.pageNumber} — المراجعة القادمة بعد ${updated.nextIntervalDays} يوم (${nextDateStr}).`,
+      `سُجّلت مراجعة صفحة ${updated.pageNumber}. موعدها القادم بعد ${countAr(updated.nextIntervalDays, DAYS_AFTER)}، ${shortDate(updated.dueAt)}.`,
     );
     await reloadData();
   };
 
   const targetMeta = useMemo(() => getPageStructuralMeta(targetPage), [targetPage]);
-  const targetSurah = useMemo(() => getSurahInfo(targetMeta.firstSurah), [targetMeta.firstSurah]);
+  const mode = STUDY_MODES.find((m) => m.id === selectedMode) ?? STUDY_MODES[2];
+
+  const pageRow = (c: SrsCardRecord, meta: React.ReactNode) => (
+    <li key={c.id} className="flex items-center gap-2 py-2.5 ps-4 pe-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{pageTitle(c)}</p>
+        <p className="tabular mt-0.5 text-xs leading-relaxed text-ink-2">{meta}</p>
+      </div>
+      <IconButton label={`افتح صفحة ${c.pageNumber}`} onClick={() => onOpenPage(c.pageNumber)}>
+        <BookOpen className="size-5" />
+      </IconButton>
+      <IconButton
+        label={`شغّل صفحة ${c.pageNumber}`}
+        onClick={() => onPlayPage(c.pageNumber)}
+        className="bg-primary-soft text-primary-ink"
+      >
+        <Play className="size-4 fill-current" />
+      </IconButton>
+    </li>
+  );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      {/* Core Schedule Explanation Banner */}
-      <div className="rounded-3xl border border-[#d9c59a] bg-gradient-to-l from-[#0f2e25] to-[#1a493b] p-5 text-white shadow-md">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#f6de9b]">
-              <Sparkles className="h-5 w-5" />
-              <span>محرك التكرار المتباعد الهجين (FSRS + جدول 1، 2، 4، 7، 14، 30)</span>
-            </h2>
-            <p className="mt-1 text-xs text-emerald-100/85 sm:text-sm">
-              يدمج خوارزمية <code className="rounded bg-white/15 px-1">ts-fsrs</code> مع الجدول القرآني الأساسي
-              ويفرّق بين الاستماع الخلفي، المركز، متابعة المصحف، الاسترجاع النشط، والتسميع الفعلي.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {CORE_MILESTONE_DAYS.map((day) => (
-              <span
-                key={day}
-                className="rounded-xl border border-[#f6de9b]/40 bg-white/10 px-2.5 py-1 text-xs font-bold text-[#f6de9b]"
-              >
-                اليوم {day}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
+    <div className="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
+      <div className="min-w-0 space-y-6">
+        <Section title={dueCards.length > 0 ? `حان وقت مراجعتها (${dueCards.length})` : 'حان وقت مراجعتها'}>
+          {dueCards.length === 0 ? (
+            <Empty icon={<CalendarCheck2 className="size-8" />}>
+              لا مراجعات مستحقة الآن. سجّل مراجعة لصفحة، ويحدد التطبيق موعد عودتك إليها.
+            </Empty>
+          ) : (
+            <ul className="card divide-y divide-line">
+              {dueCards.map((c) =>
+                pageRow(
+                  c,
+                  <>
+                    محطة اليوم {CORE_MILESTONE_DAYS[Math.min(c.milestoneIndex, 5)]}، راجعتها {countAr(c.reviewCount, TIMES)}
+                  </>,
+                ),
+              )}
+            </ul>
+          )}
+        </Section>
 
-      {/* Record a New Study / Review Session */}
-      <div className="rounded-3xl border border-[#d9c59a] bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-extrabold text-[#0f2e25]">تسجيل جلسة ورد أو مراجعة</h3>
-            <p className="text-xs text-[#5c6d66]">
-              صفحة {targetPage} • سورة {targetSurah.nameAr} • الجزء {targetMeta.juzNumber}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <label className="flex items-center gap-1.5 rounded-xl border border-[#d9c59a] bg-[#fdfaf2] px-2.5 py-1.5">
-              <span>الصفحة:</span>
-              <input
-                type="number"
-                min={1}
-                max={TOTAL_PAGES}
-                value={targetPage}
-                onChange={(e) => setTargetPage(Math.max(1, Math.min(TOTAL_PAGES, Number(e.target.value) || 1)))}
-                className="w-12 bg-transparent text-center font-bold text-[#0f2e25]"
-              />
-            </label>
-            <label className="flex items-center gap-1.5 rounded-xl border border-[#d9c59a] bg-[#fdfaf2] px-2.5 py-1.5">
-              <span>المدة (دقيقة):</span>
-              <input
-                type="number"
+        <Section title="سجّل مراجعة" hint={`صفحة ${targetPage}، سورة ${surahName(targetMeta.firstSurah)}، الجزء ${targetMeta.juzNumber}`}>
+          <div className="card space-y-5 p-4">
+            <div className="flex gap-2.5">
+              <NumberField label="الصفحة" value={targetPage} min={1} max={TOTAL_PAGES} onChange={setTargetPage} />
+              <NumberField
+                label="المدة بالدقائق"
+                value={sessionMinutes}
                 min={1}
                 max={180}
-                value={sessionMinutes}
-                onChange={(e) => setSessionMinutes(Math.max(1, Number(e.target.value) || 1))}
-                className="w-12 bg-transparent text-center font-bold text-[#0f2e25]"
+                onChange={setSessionMinutes}
               />
-            </label>
-          </div>
-        </div>
-
-        {/* 5 Learning Modes Selector */}
-        <div className="mt-4">
-          <p className="mb-2 text-xs font-bold text-[#0f2e25]">1. اختر نوع التفاعل في الجلسة:</p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            {STUDY_MODES.map((m) => {
-              const active = selectedMode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setSelectedMode(m.id)}
-                  className={`rounded-2xl border p-3 text-right transition ${
-                    active
-                      ? 'border-[#0f2e25] bg-[#0f2e25] text-white shadow-sm'
-                      : 'border-[#d9c59a]/80 bg-[#fdfaf2] text-[#0f2e25] hover:border-[#b88a2d]'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">{m.labelAr}</div>
-                  <div className={`mt-1 text-[10px] leading-relaxed ${active ? 'text-emerald-100/85' : 'text-[#5c6d66]'}`}>
-                    {m.descriptionAr}
-                  </div>
-                  <div className={`mt-1.5 text-[10px] font-bold ${active ? 'text-[#f6de9b]' : 'text-[#8b6621]'}`}>
-                    وزن التثبيت: {Math.round(m.depthWeight * 100)}%
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Recall Rating Buttons */}
-        <div className="mt-4">
-          <p className="mb-2 text-xs font-bold text-[#0f2e25]">2. قيّم جودة التذكر لتحديث موعد المراجعة:</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {GRADES.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => void handleRecordGrade(g.id)}
-                className={`rounded-2xl border px-4 py-2.5 text-sm font-extrabold transition active:scale-98 ${g.color}`}
-              >
-                {g.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {feedbackMsg ? (
-          <div className="mt-3 flex items-center gap-2 rounded-2xl bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
-            <span>{feedbackMsg}</span>
-          </div>
-        ) : null}
-      </div>
-
-      {/* Due Today & Weak Passages Columns */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Due Reviews */}
-        <div className="rounded-3xl border border-[#d9c59a] bg-white p-4 shadow-xs">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#0f2e25]">
-              <CalendarClock className="h-4 w-4 text-[#b88a2d]" />
-              <span>مراجعات مستحقة الآن ({dueCards.length})</span>
-            </h3>
-          </div>
-          {dueCards.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-[#d9c59a] p-5 text-center text-xs text-[#5c6d66]">
-              لا توجد مراجعات متأخرة حالياً. ابدأ بتسجيل جلسة لصفحتك اليومية ليبني النظام جدول الأيام (1، 2، 4، 7، 14، 30).
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {dueCards.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 px-3 py-2.5"
-                >
-                  <div>
-                    <div className="text-xs font-extrabold text-[#0f2e25]">{c.title}</div>
-                    <div className="text-[11px] text-[#5c6d66]">
-                      المرحلة: اليوم {CORE_MILESTONE_DAYS[Math.min(c.milestoneIndex, 5)]} • المراجعات: {c.reviewCount}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onPlayPage(c.pageNumber)}
-                      className="rounded-xl bg-[#0f2e25] p-2 text-[#f6de9b] hover:bg-[#19473a]"
-                      title="تشغيل الصفحة"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPage(c.pageNumber)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[#0f2e25]/25 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0f2e25]"
-                    >
-                      <BookOpen className="h-3.5 w-3.5" />
-                      <span>فتح</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
-          )}
 
-          {upcomingCards.length > 0 ? (
-            <div className="mt-4 border-t border-[#d9c59a]/60 pt-3">
-              <h4 className="mb-2 text-xs font-bold text-[#5c6d66]">المواعيد القادمة المجدولة:</h4>
-              <div className="space-y-1.5">
-                {upcomingCards.map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex items-center justify-between rounded-xl bg-[#fdfaf2] px-3 py-1.5 text-xs"
+            <div>
+              <label htmlFor="study-mode" className="mb-1.5 block text-xs text-ink-2">
+                كيف راجعتها؟
+              </label>
+              <select
+                id="study-mode"
+                value={selectedMode}
+                onChange={(e) => setSelectedMode(e.target.value as StudyMode)}
+                className="field w-full"
+              >
+                {STUDY_MODES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.labelAr}
+                  </option>
+                ))}
+              </select>
+              <p className="tabular mt-2 text-xs leading-relaxed text-ink-2">
+                {mode.descriptionAr}. وزنها في التثبيت {Math.round(mode.depthWeight * 100)}%.
+              </p>
+            </div>
+
+            <div>
+              <p className="mb-2 text-xs text-ink-2">كيف كان تذكّرك؟ اختيارك يحفظ المراجعة.</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {GRADES.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => void handleRecordGrade(g.id)}
+                    className={cx('rounded-ctl px-3 py-2.5 text-center hover:brightness-95', g.className)}
                   >
-                    <span className="font-bold text-[#0f2e25]">{c.title}</span>
-                    <span className="text-[11px] text-[#5c6d66]">
-                      بعد {c.nextIntervalDays} يوم ({new Date(c.dueAt).toLocaleDateString('ar-EG')})
-                    </span>
-                  </div>
+                    <span className="block text-sm font-semibold">{g.label}</span>
+                    <span className="mt-0.5 block text-xs">{g.hint}</span>
+                  </button>
                 ))}
               </div>
             </div>
-          ) : null}
-        </div>
-
-        {/* Weak Passages List (Feature #5) */}
-        <div className="rounded-3xl border border-[#d9c59a] bg-white p-4 shadow-xs">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#0f2e25]">
-              <AlertTriangle className="h-4 w-4 text-red-600" />
-              <span>قائمة المقاطع الضعيفة التي تحتاج مراجعة ({weakPassages.length})</span>
-            </h3>
+            {feedbackMsg ? <Notice>{feedbackMsg}</Notice> : null}
           </div>
-          {weakPassages.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-[#d9c59a] p-5 text-center text-xs text-[#5c6d66]">
-              ممتاز! لا توجد مقاطع ضعيفة مسجلة حالياً. أي صفحة تُقيّم بـ «نسيان» أو «صعب» تظهر هنا تلقائياً بأولوية قصوى.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {weakPassages.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/60 px-3 py-2.5"
-                >
-                  <div>
-                    <div className="flex items-center gap-2 text-xs font-extrabold text-red-950">
-                      <span>{c.title}</span>
-                      <span className="rounded-md bg-red-200 px-1.5 py-0.5 text-[10px] font-bold text-red-900">
-                        ضعف {c.weakScore}%
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-red-800/80">
-                      مرات التعثر: {c.lapses} • المراجعة القادمة بعد {c.nextIntervalDays} يوم
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onPlayPage(c.pageNumber)}
-                      className="rounded-xl bg-red-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-red-800"
-                    >
-                      تكرار صوتي
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPage(c.pageNumber)}
-                      className="rounded-xl border border-red-300 bg-white px-2.5 py-1.5 text-xs font-bold text-red-900"
-                    >
-                      المصحف
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        </Section>
       </div>
 
-      {/* Weekly & Monthly Statistics (Feature #6) */}
-      <div className="rounded-3xl border border-[#d9c59a] bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#0f2e25]">
-            <BarChart3 className="h-4 w-4 text-[#b88a2d]" />
-            <span>الإحصائيات الأسبوعية والشهرية</span>
-          </h3>
-          <div className="flex items-center gap-1 rounded-xl border border-[#d9c59a] bg-[#fdfaf2] p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setStatsWindow(7)}
-              className={`rounded-lg px-3 py-1 font-bold ${
-                statsWindow === 7 ? 'bg-[#0f2e25] text-[#f6de9b]' : 'text-[#5c6d66]'
-              }`}
-            >
-              آخر 7 أيام
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatsWindow(30)}
-              className={`rounded-lg px-3 py-1 font-bold ${
-                statsWindow === 30 ? 'bg-[#0f2e25] text-[#f6de9b]' : 'text-[#5c6d66]'
-              }`}
-            >
-              آخر 30 يوماً
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl bg-[#fdfaf2] p-3 text-center">
-            <div className="text-xl font-extrabold text-[#0f2e25]">{periodStats.totalSessions}</div>
-            <div className="text-[11px] font-semibold text-[#5c6d66]">إجمالي الجلسات</div>
-          </div>
-          <div className="rounded-2xl bg-[#fdfaf2] p-3 text-center">
-            <div className="text-xl font-extrabold text-[#0f2e25]">{periodStats.totalMinutes} د</div>
-            <div className="text-[11px] font-semibold text-[#5c6d66]">دقائق الورد والتلاوة</div>
-          </div>
-          <div className="rounded-2xl bg-[#fdfaf2] p-3 text-center">
-            <div className="text-xl font-extrabold text-[#0f2e25]">{periodStats.uniquePagesReviewed}</div>
-            <div className="text-[11px] font-semibold text-[#5c6d66]">صفحات مُراجَعة</div>
-          </div>
-          <div className="rounded-2xl bg-[#fdfaf2] p-3 text-center">
-            <div className="flex items-center justify-center gap-1 text-xl font-extrabold text-emerald-800">
-              <Flame className="h-4 w-4 text-[#b88a2d]" />
-              <span>{periodStats.recitationSessions}</span>
-            </div>
-            <div className="text-[11px] font-semibold text-[#5c6d66]">جلسات استرجاع وتسميع</div>
-          </div>
-        </div>
-
-        {/* Clean Responsive Bar Chart */}
-        <div className="mt-5 flex h-36 items-end gap-1.5 overflow-x-auto pb-2 pt-4">
-          {periodStats.dailyBuckets.map((b) => {
-            const pct = Math.max(6, Math.round((b.sessions / maxBucketSessions) * 100));
-            return (
-              <div key={b.dateKey} className="flex min-w-[20px] flex-1 flex-col items-center gap-1">
-                <div
-                  title={`${b.label}: ${b.sessions} جلسة (${b.minutes} دقيقة)`}
-                  style={{ height: `${b.sessions === 0 ? 6 : pct}%` }}
-                  className={`w-full max-w-[26px] rounded-t-lg transition-all ${
-                    b.sessions > 0 ? 'bg-[#0f2e25]' : 'bg-[#e6decb]'
-                  }`}
-                />
-                {statsWindow === 7 || Number(b.label.split('/')[0]) % 5 === 0 ? (
-                  <span className="text-[9px] font-semibold text-[#5c6d66]">{b.label}</span>
-                ) : (
-                  <span className="text-[9px] text-transparent">.</span>
-                )}
+      <div className="min-w-0 space-y-6">
+        <Section
+          title="نشاطك"
+          action={
+            <Segmented
+              label="مدة الإحصاء"
+              value={statsWindow}
+              onChange={setStatsWindow}
+              options={[
+                { value: 7, label: '7 أيام' },
+                { value: 30, label: '30 يوماً' },
+              ]}
+              className="w-44"
+            />
+          }
+        >
+          <div className="card p-4">
+            <dl className="grid grid-cols-4 gap-2">
+              {[
+                ['جلسات', periodStats.totalSessions],
+                ['دقائق', periodStats.totalMinutes],
+                ['صفحات', periodStats.uniquePagesReviewed],
+                ['تسميع', periodStats.recitationSessions],
+              ].map(([k, v]) => (
+                <div key={k} className="flex flex-col-reverse">
+                  <dt className="text-xs text-ink-2">{k}</dt>
+                  <dd className="tabular text-2xl font-semibold">{v}</dd>
+                </div>
+              ))}
+            </dl>
+            {periodStats.totalSessions === 0 ? (
+              <p className="mt-4 rounded-xl bg-canvas px-4 py-6 text-center text-[13px] text-ink-2">
+                يظهر هنا عدد جلساتك كل يوم بعد أول مراجعة تسجّلها.
+              </p>
+            ) : (
+              <div
+                className={cx('mt-5 flex h-36 items-stretch', statsWindow === 7 ? 'gap-2.5' : 'gap-1')}
+                role="img"
+                aria-label={`الجلسات في آخر ${countAr(statsWindow, DAYS)}: ${periodStats.totalSessions}`}
+              >
+                {periodStats.dailyBuckets.map((b, i) => {
+                  const showLabel = statsWindow === 7 || i % 6 === 0;
+                  return (
+                    <div
+                      key={b.dateKey}
+                      className="flex min-w-0 flex-1 flex-col items-center"
+                      title={`${b.label}: ${b.sessions} جلسة، ${countAr(b.minutes, MINUTES)}`}
+                    >
+                      <div className="flex w-full flex-1 flex-col items-center justify-end border-b border-line-strong">
+                        {statsWindow === 7 && b.sessions > 0 ? (
+                          <span className="tabular mb-1 text-xs text-ink-2">{b.sessions}</span>
+                        ) : null}
+                        {b.sessions > 0 ? (
+                          <div
+                            className="w-full max-w-7 rounded-t-[5px] bg-primary"
+                            style={{ height: `${Math.max(6, (b.sessions / maxSessions) * 82)}%` }}
+                          />
+                        ) : null}
+                      </div>
+                      <span className="tabular mt-1.5 h-4 text-xs whitespace-nowrap text-ink-2" dir="ltr">
+                        {showLabel ? b.label : ''}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </div>
+            )}
+          </div>
+        </Section>
+
+        <Section title={weakPassages.length > 0 ? `تحتاج عناية (${weakPassages.length})` : 'تحتاج عناية'}>
+          {weakPassages.length === 0 ? (
+            <Empty icon={<ShieldCheck className="size-8" />}>
+              لا صفحات ضعيفة. الصفحة التي تقيّمها «نسيت» أو «بصعوبة» تظهر هنا أولاً.
+            </Empty>
+          ) : (
+            <ul className="card divide-y divide-line">
+              {weakPassages.map((c) =>
+                pageRow(
+                  c,
+                  <>
+                    <span className="font-medium text-danger">نسبة الضعف {c.weakScore}%</span>
+                    {c.lapses > 0 ? `، نسيتها ${countAr(c.lapses, TIMES)}` : ''}، تعود بعد{' '}
+                    {countAr(c.nextIntervalDays, DAYS_AFTER)}
+                  </>,
+                ),
+              )}
+            </ul>
+          )}
+        </Section>
+
+        {upcomingCards.length > 0 ? (
+          <Section title="المواعيد القادمة">
+            <ul className="card divide-y divide-line">
+              {upcomingCards.map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPage(c.pageNumber)}
+                    className="relative min-w-0 truncate text-start font-medium after:absolute after:-inset-3 hover:text-primary-ink"
+                  >
+                    {pageTitle(c)}
+                  </button>
+                  <span className="tabular shrink-0 text-xs text-ink-2">{shortDate(c.dueAt)}</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+        <Button variant="ghost" className="w-full" onClick={() => onOpenPage(currentPage)}>
+          عُد إلى صفحة {currentPage} في المصحف
+        </Button>
       </div>
     </div>
   );

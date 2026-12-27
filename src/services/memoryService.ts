@@ -10,7 +10,7 @@ export interface WirdiMemoryState {
   lastVerseKey: string;
   lastAudioTimeSec: number;
   lastReciterId: string;
-  lastTab: 'home' | 'mushaf' | 'schedule' | 'more';
+  lastTab: 'home' | 'mushaf' | 'schedule' | 'review' | 'more';
   updatedAt: number;
 }
 

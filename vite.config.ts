@@ -141,8 +141,8 @@ export default defineConfig({
         name: 'وِردي — منصة القرآن الكريم والمراجعة الذكية',
         short_name: 'وِردي',
         description: 'مصحف المدينة المنورة الأصلي مع تلاوة الشيخ مشاري العفاسي و10 قراء ونظام مراجعة وتكرار متباعد ذكي.',
-        theme_color: '#0f2922',
-        background_color: '#f8f4eb',
+        theme_color: '#0a4034',
+        background_color: '#f1f5f3',
         display: 'standalone',
         orientation: 'portrait-primary',
         dir: 'rtl',
@@ -202,18 +202,6 @@ export default defineConfig({
               expiration: {
                 maxEntries: 300,
                 maxAgeSeconds: 60 * 60 * 24 * 7,
-              },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\//,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'wirdi-google-fonts',
-              expiration: {
-                maxEntries: 30,
-                maxAgeSeconds: 60 * 60 * 24 * 365,
               },
               cacheableResponse: { statuses: [0, 200] },
             },

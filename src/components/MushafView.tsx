@@ -3,34 +3,41 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
-  FileText,
+  ImageDown,
+  ListStart,
   Maximize2,
   Minimize2,
   Play,
   Repeat,
-  Share2,
+  Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
-  Volume2,
+  WifiOff,
+  X,
 } from 'lucide-react';
 import { db, type BookmarkRecord, type MushafPageRecord, type MushafWord } from '../db/wirdiDb';
 import {
-  ALL_SURAHS,
   formatQuarterLabel,
   getPageStructuralMeta,
-  getStartPageOfJuz,
   getSurahInfo,
   toArabicIndicDigits,
-  TOTAL_JUZ,
   TOTAL_PAGES,
 } from '../data/quranMeta';
 import { ensureQcfPageFont, getMushafPage, getQcfFontFamily } from '../services/quranApi';
 import { getAyahTafsirMuyassar, type TafsirEntry } from '../services/tafsirService';
 import { shareOrDownloadAyahCard } from '../services/ayahCardGenerator';
+import { arabicError, surahName } from '../lib/format';
+import { MushafIndexSheet } from './MushafIndexSheet';
+import { SurahBanner } from './SurahBanner';
+import { Button, cx, IconButton, Notice, Segmented, Sheet, SwitchRow, toast } from './ui';
+
+type ThemeMode = 'light' | 'sepia' | 'dark';
 
 interface MushafViewProps {
   pageNumber: number;
@@ -50,7 +57,9 @@ interface MushafViewProps {
   onPlayPageFrom: (page: number, verseKey?: string) => void;
   onOpenQuickReview: (page: number) => void;
   onOpenVerifyPage: (page: number) => void;
-  themeMode?: 'light' | 'sepia' | 'dark';
+  themeMode: ThemeMode;
+  onChangeTheme: (theme: ThemeMode) => void;
+  onOpenSearch: () => void;
 }
 
 interface RenderLineItem {
@@ -84,7 +93,9 @@ export const MushafView: React.FC<MushafViewProps> = ({
   onPlayPageFrom,
   onOpenQuickReview,
   onOpenVerifyPage,
-  themeMode = 'light',
+  themeMode,
+  onChangeTheme,
+  onOpenSearch,
 }) => {
   const [pageData, setPageData] = useState<MushafPageRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,15 +104,15 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [selectedVerseKey, setSelectedVerseKey] = useState<string | null>(null);
   const [revealedVerses, setRevealedVerses] = useState<Set<string>>(() => new Set());
   const [bookmarksMap, setBookmarksMap] = useState<Map<string, BookmarkRecord>>(() => new Map());
-  const [noteOpen, setNoteOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [indexOpen, setIndexOpen] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
   const [noteText, setNoteText] = useState('');
-  const [noteSavedFlash, setNoteSavedFlash] = useState(false);
   const [tafsirOpen, setTafsirOpen] = useState(false);
   const [tafsirLoading, setTafsirLoading] = useState(false);
   const [tafsirEntry, setTafsirEntry] = useState<TafsirEntry | null>(null);
   const [tafsirError, setTafsirError] = useState<string | null>(null);
   const [sharingCard, setSharingCard] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [turnDir, setTurnDir] = useState<'next' | 'prev' | null>(null);
   const prevPageRef = useRef<number>(pageNumber);
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
@@ -110,11 +121,6 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const lastTapAtRef = useRef(0);
   const bodyContainerRef = useRef<HTMLDivElement | null>(null);
   const [bodyBox, setBodyBox] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
-
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2800);
-  };
 
   useEffect(() => {
     if (pageNumber !== prevPageRef.current) {
@@ -144,11 +150,6 @@ export const MushafView: React.FC<MushafViewProps> = ({
   }, [pageNumber, loading, error, fontMode, focusMode, qcfLoaded, pageData]);
 
   const structuralMeta = useMemo(() => getPageStructuralMeta(pageNumber), [pageNumber]);
-  const primarySurah = useMemo(
-    () => getSurahInfo(structuralMeta.firstSurah),
-    [structuralMeta.firstSurah],
-  );
-
   // Load page data, QCF V2 font, bookmarks, and page note in parallel
   useEffect(() => {
     let cancelled = false;
@@ -170,12 +171,18 @@ export const MushafView: React.FC<MushafViewProps> = ({
         setQcfLoaded(fontOk);
         setBookmarksMap(new Map(pageBookmarks.map((b) => [b.verseKey, b])));
         setNoteText(noteRow?.content ?? '');
+        /* Warm the neighbouring pages so turning a page does not wait on the network */
+        for (const p of [pageNumber + 1, pageNumber - 1]) {
+          if (p < 1 || p > TOTAL_PAGES) continue;
+          void getMushafPage(p).catch(() => undefined);
+          if (fontMode === 'qcf_v2') void ensureQcfPageFont(p);
+        }
       } catch (err) {
         if (cancelled) return;
         setError(
-          err instanceof Error
+          err instanceof Error && /[\u0600-\u06FF]/.test(err.message)
             ? err.message
-            : 'تعذر تحميل صفحة المصحف. تأكد من الاتصال أو نزّل الصفحات للاستخدام دون إنترنت.',
+            : 'لم تُحمّل هذه الصفحة. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.',
         );
       } finally {
         if (!cancelled) setLoading(false);
@@ -186,7 +193,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [pageNumber, fontMode]);
+  }, [pageNumber, fontMode, retryToken]);
 
   // Group words strictly by Madani Mushaf line_number (1..15)
   const lineGroups = useMemo<PageLineGroup[]>(() => {
@@ -219,24 +226,43 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
   const useQcfRendering = fontMode === 'qcf_v2' && qcfLoaded && pageData?.source === 'quran.com-v4';
 
+  /*
+   * Natural width, in ems, of the page's widest line in its own font, plus a hair of space between
+   * words. Measuring the real glyphs lets the Quran text fill the page instead of assuming a width.
+   */
+  const widestLineEm = useMemo(() => {
+    const fallback = pageNumber <= 2 ? 15.5 : 20.5;
+    if (!useQcfRendering || lineGroups.length === 0) return fallback;
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return fallback;
+    ctx.font = `100px '${getQcfFontFamily(pageNumber)}'`;
+    /* Centered pages (1 and 2) add a fixed 0.15em gap between words */
+    const gap = pageNumber <= 2 ? 0.27 : 0.09;
+    const widest = Math.max(
+      ...lineGroups.map((g) =>
+        g.items.reduce((sum, it) => sum + ctx.measureText(it.word.codeV2 || it.word.textUthmani).width / 100 + gap, 0),
+      ),
+    );
+    return Number.isFinite(widest) && widest > 5 && widest < 40 ? widest : fallback;
+  }, [useQcfRendering, lineGroups, pageNumber]);
+
   // Dynamically compute exact QCF V2 font size from measured available container box so all 15 lines
   // (plus diacritics & any Surah banner) fit inside ONE screen with ZERO clipping on any iPhone/Android.
   const qcfComputedFontSize = useMemo(() => {
     if (bodyBox.width <= 0 || bodyBox.height <= 0) {
       return `clamp(${(0.84 * fontScale).toFixed(2)}rem, min(${(3.95 * fontScale).toFixed(2)}vw, ${(2.05 * fontScale).toFixed(2)}dvh), ${(1.42 * fontScale).toFixed(2)}rem)`;
     }
-    const lineCount = Math.max(lineGroups.length, pageNumber <= 2 ? 8 : 15);
+    const lineCount = Math.max(1, pageNumber <= 2 ? 8 : lineGroups.length);
     const surahHeaderCount = lineGroups.reduce((sum, g) => sum + g.surahStartsBefore.length, 0);
-    // Reserve ~46px per surah header+basmala and ~4px vertical breathing room
-    const usableHeight = Math.max(180, bodyBox.height - surahHeaderCount * 46 - 4);
+    // Reserve 60px per surah banner + basmala (pages 1 and 2 already count spare lines for theirs)
+    const usableHeight = Math.max(180, bodyBox.height - (pageNumber <= 2 ? 46 : 60) * surahHeaderCount - 4);
     const usableWidth = Math.max(240, bodyBox.width - 6);
-    // Each QCF line needs ~1.60x font-size vertical clearance for tall Arabic tashkeel/diacritics
-    const maxByHeight = usableHeight / (lineCount * 1.6);
-    // Standard 15-line Madani Mushaf line spans ~20.5 QCF ems horizontally
-    const maxByWidth = usableWidth / (pageNumber <= 2 ? 15.5 : 20.5);
-    const basePx = Math.max(11.5, Math.min(25, Math.min(maxByHeight, maxByWidth)));
+    // Each line is 1.44em tall; 1.5em leaves clearance for tall diacritics
+    const maxByHeight = usableHeight / (lineCount * 1.5);
+    const maxByWidth = usableWidth / widestLineEm;
+    const basePx = Math.max(11.5, Math.min(34, Math.min(maxByHeight, maxByWidth)));
     return `${(basePx * fontScale).toFixed(2)}px`;
-  }, [bodyBox.width, bodyBox.height, lineGroups, pageNumber, fontScale]);
+  }, [bodyBox.width, bodyBox.height, lineGroups, pageNumber, fontScale, widestLineEm]);
 
   const handleToggleBookmark = async (verseKey: string, surahNumber: number, ayahNumber: number) => {
     if (bookmarksMap.has(verseKey)) {
@@ -268,8 +294,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
     } else {
       await db.notes.put({ pageNumber, content: trimmed, updatedAt: Date.now() });
     }
-    setNoteSavedFlash(true);
-    setTimeout(() => setNoteSavedFlash(false), 1800);
+    toast(trimmed ? 'حُفظت ملاحظة الصفحة.' : 'حُذفت ملاحظة الصفحة.');
   };
 
   const handleVerseTap = (verseKey: string) => {
@@ -314,7 +339,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
       longPressTriggeredRef.current = true;
       setSelectedVerseKey(verseKey);
       onPlayAyahRepeat(surahNumber, ayahNumber, 3);
-      showToast(`تكرار الآية ${ayahNumber} (3×) لتثبيت الحفظ ✓`);
+      toast(`تتكرر الآية ${ayahNumber} ثلاث مرات.`);
     }, 550);
   };
 
@@ -364,7 +389,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
       const entry = await getAyahTafsirMuyassar(surah, ayah);
       setTafsirEntry(entry);
     } catch (err) {
-      setTafsirError(err instanceof Error ? err.message : 'تعذر تحميل التفسير الميسّر.');
+      setTafsirError(arabicError(err, 'لم يُحمّل التفسير. تحقق من اتصالك بالإنترنت ثم أعد فتحه.'));
     } finally {
       setTafsirLoading(false);
     }
@@ -379,528 +404,513 @@ export const MushafView: React.FC<MushafViewProps> = ({
         textUthmani,
         theme: themeMode === 'sepia' ? 'sepia' : 'emerald',
       });
-      showToast(result === 'shared' ? 'تم تجهيز بطاقة الآية للمشاركة ✓' : 'تم تنزيل بطاقة الآية كصورة PNG ✓');
+      toast(result === 'shared' ? 'بطاقة الآية جاهزة للمشاركة.' : 'نزّلت بطاقة الآية كصورة.');
     } catch {
-      showToast('تعذر إنشاء بطاقة الصورة حالياً.');
+      toast('تعذّر إنشاء صورة الآية. أعد المحاولة.');
     } finally {
       setSharingCard(false);
     }
   };
+
+  /* Arrow keys follow the Mushaf's direction: left turns forward */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]')) return;
+      const t = e.target as HTMLElement | null;
+      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (e.key === 'ArrowLeft' && pageNumber < TOTAL_PAGES) onChangePage(pageNumber + 1);
+      else if (e.key === 'ArrowRight' && pageNumber > 1) onChangePage(pageNumber - 1);
+      else if (e.key === 'Escape') setSelectedVerseKey(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pageNumber, onChangePage]);
 
   const selectedVerseObj = useMemo(
     () => pageData?.verses.find((v) => v.verseKey === selectedVerseKey) ?? null,
     [pageData, selectedVerseKey],
   );
 
+  /* Keep the ayah in view: open its actions on the opposite half of the page */
+  const selectedLine = selectedVerseObj?.words[0]?.lineNumber ?? 1;
+  const panelOnTop = selectedLine > 8;
+  const selectedBookmarked = selectedVerseObj ? bookmarksMap.has(selectedVerseObj.verseKey) : false;
+
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-1.5">
-      {/* Compact Single-Row Mushaf Toolbar (hidden in 100% Pure Reading Focus Mode #10) */}
+      <h1 className="sr-only">
+        المصحف، صفحة {pageNumber}، سورة {surahName(structuralMeta.firstSurah)}
+      </h1>
       {!focusMode ? (
-      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-[#d9c59a]/70 bg-white/90 px-2.5 py-1.5 shadow-xs">
-        <div className="flex items-center gap-1.5">
-          {/* Surah selector */}
-          <select
-            aria-label="اختر السورة"
-            value={structuralMeta.firstSurah}
-            onChange={(e) => {
-              const s = getSurahInfo(Number(e.target.value));
-              onChangePage(s.startPage);
-            }}
-            className="rounded-lg border border-[#d9c59a] bg-[#fdfaf2] px-2 py-1 text-xs font-bold text-[#0f2e25] focus:border-[#b88a2d] focus:outline-hidden"
-          >
-            {ALL_SURAHS.map((s) => (
-              <option key={s.number} value={s.number}>
-                {s.number}. {s.nameAr}
-              </option>
-            ))}
-          </select>
-
-          {/* Juz selector */}
-          <select
-            aria-label="اختر الجزء"
-            value={structuralMeta.juzNumber}
-            onChange={(e) => onChangePage(getStartPageOfJuz(Number(e.target.value)))}
-            className="hidden rounded-lg border border-[#d9c59a] bg-[#fdfaf2] px-2 py-1 text-xs font-semibold text-[#0f2e25] sm:block"
-          >
-            {Array.from({ length: TOTAL_JUZ }, (_, i) => i + 1).map((j) => (
-              <option key={j} value={j}>
-                ج {j}
-              </option>
-            ))}
-          </select>
-
-          {/* Direct Page Number Jump */}
-          <div className="flex items-center gap-1 rounded-lg border border-[#d9c59a] bg-[#fdfaf2] px-1.5 py-0.5 text-xs">
-            <span className="text-[#5c6d66]">ص</span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={TOTAL_PAGES}
-              value={pageNumber}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (v >= 1 && v <= TOTAL_PAGES) onChangePage(v);
-              }}
-              aria-label="رقم الصفحة"
-              className="tabular-nums w-10 bg-transparent text-center font-bold text-[#0f2e25] focus:outline-hidden"
-            />
-            <span className="text-[#7c8c85]">/{TOTAL_PAGES}</span>
-          </div>
-        </div>
-
-        {/* Display & Tool Toggles */}
-        <div className="flex items-center gap-1">
+        <div className="flex h-13 shrink-0 items-center gap-0.5">
           <button
             type="button"
-            onClick={onToggleFontMode}
-            title="تبديل بين رسم مصحف المدينة الأصلي (QCF V2) والنص العثماني"
-            className="hidden rounded-lg border border-[#d9c59a] bg-[#fdfaf2] px-2 py-1 text-[11px] font-semibold text-[#0f2e25] hover:bg-[#f2e8d0] sm:inline-block"
+            onClick={() => setIndexOpen(true)}
+            aria-label={`سورة ${surahName(structuralMeta.firstSurah)}، صفحة ${pageNumber}. افتح الفهرس`}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1 text-start hover:bg-sunken"
           >
-            {fontMode === 'qcf_v2' ? 'QCF' : 'عثماني'}
-          </button>
-
-          <div className="flex items-center rounded-lg border border-[#d9c59a] bg-[#fdfaf2]">
-            <button
-              type="button"
-              onClick={() => onChangeFontScale(Math.max(0.8, Number((fontScale - 0.1).toFixed(2))))}
-              className="px-1.5 py-0.5 text-xs font-bold text-[#0f2e25] hover:bg-[#f2e8d0]"
-              title="تصغير الخط"
-            >
-              أ-
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeFontScale(Math.min(1.3, Number((fontScale + 0.1).toFixed(2))))}
-              className="border-r border-[#d9c59a] px-1.5 py-0.5 text-xs font-bold text-[#0f2e25] hover:bg-[#f2e8d0]"
-              title="تكبير الخط"
-            >
-              أ+
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={onToggleHideText}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-              hideTextForRecitation
-                ? 'border-[#0f2e25] bg-[#0f2e25] text-[#f5df9c]'
-                : 'border-[#d9c59a] bg-[#fdfaf2] text-[#0f2e25] hover:bg-[#f2e8d0]'
-            }`}
-            title="وضع التسميع"
-          >
-            {hideTextForRecitation ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{hideTextForRecitation ? 'إظهار' : 'تسميع'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setNoteOpen((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-              noteOpen || noteText
-                ? 'border-[#b88a2d] bg-[#fdf3db] text-[#7a560f]'
-                : 'border-[#d9c59a] bg-[#fdfaf2] text-[#0f2e25] hover:bg-[#f2e8d0]'
-            }`}
-            title="ملاحظة الصفحة"
-          >
-            <FileText className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleFocusMode}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-              focusMode
-                ? 'border-[#0f2e25] bg-[#0f2e25] text-white'
-                : 'border-[#d9c59a] bg-[#fdfaf2] text-[#0f2e25] hover:bg-[#f2e8d0]'
-            }`}
-            title="وضع القراءة الصافية (أو لمس مزدوج على الصفحة)"
-          >
-            {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-      </div>
-      ) : null}
-
-      {/* Brief Non-Intrusive Toast (Long-Press Repeat / Share Card feedback) */}
-      {toastMsg ? (
-        <div className="rounded-xl bg-[#0f2e25] px-3 py-1.5 text-center text-xs font-bold text-[#f6de9b] shadow-sm">
-          {toastMsg}
-        </div>
-      ) : null}
-
-      {/* Personal Page Notes Drawer (Feature #4) */}
-      {noteOpen ? (
-        <div className="rounded-2xl border border-[#d9c59a] bg-[#fffdf7] p-3.5 shadow-xs">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#0f2e25]">
-              ملاحظاتك الشخصية — صفحة {pageNumber} (سورة {primarySurah.nameAr})
-            </h3>
-            {noteSavedFlash ? (
-              <span className="text-xs font-semibold text-emerald-700">تم الحفظ محلياً ✓</span>
-            ) : null}
-          </div>
-          <textarea
-            rows={3}
-            value={noteText}
-            onChange={(e) => setNoteText(e.target.value)}
-            placeholder="دوّن المتشابهات، مواضع الوقف، أو ملاحظات التدبر والحفظ لهذه الصفحة..."
-            className="w-full rounded-xl border border-[#d9c59a] bg-white p-2.5 text-sm text-[#17241f] focus:border-[#0f2e25] focus:outline-hidden"
-          />
-          <div className="mt-2 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setNoteOpen(false)}
-              className="rounded-xl px-3 py-1.5 text-xs font-semibold text-[#5c6d66] hover:bg-[#f2e8d0]"
-            >
-              إغلاق
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSaveNote()}
-              className="rounded-xl bg-[#0f2e25] px-4 py-1.5 text-xs font-bold text-[#f7e2a4] hover:bg-[#184437]"
-            >
-              حفظ الملاحظة
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Selected Ayah Action Bar (Play • Repeat 3×/5× • Tafsir Al-Muyassar #8 • Share Card #9 • Bookmark) */}
-      {selectedVerseObj ? (
-        <div className="space-y-2 rounded-2xl border border-[#0f2e25]/25 bg-[#0f2e25] px-3 py-2 text-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="rounded-lg bg-[#b88a2d]/30 px-2 py-0.5 font-bold text-[#f6de9b]">
-                {selectedVerseObj.verseKey}
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5">
+                <span className="font-kufi truncate text-xl leading-tight font-semibold">
+                  {surahName(structuralMeta.firstSurah)}
+                </span>
+                <ChevronDown className="size-4 shrink-0 text-ink-2" />
               </span>
-              <span className="font-semibold">
-                سورة {getSurahInfo(selectedVerseObj.surahNumber).nameAr} — الآية {selectedVerseObj.ayahNumber}
+              <span className="tabular block truncate text-xs text-ink-2">
+                الحزب {structuralMeta.hizbNumber}، {formatQuarterLabel(structuralMeta.quarterInHizb)}
               </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onPlayAyah(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber)}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#d4a948] px-2.5 py-1 text-[11px] font-bold text-[#0f2e25] hover:bg-[#e4bc5e]"
-              >
-                <Play className="h-3 w-3 fill-current" />
-                <span>تشغيل</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onPlayAyahRepeat(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber, 3);
-                  showToast(`تكرار الآية ${selectedVerseObj.ayahNumber} (3×) ✓`);
-                }}
-                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-[#f6de9b] hover:bg-white/25"
-                title="تكرار الآية 3 مرات (أو بالضغط المطوّل على الآية)"
-              >
-                <Repeat className="h-3 w-3" />
-                <span>3×</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleToggleTafsir(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber)}
-                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition ${
-                  tafsirOpen ? 'bg-[#d4a948] text-[#0f2e25]' : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
-              >
-                <BookOpen className="h-3 w-3" />
-                <span>التفسير الميسّر</span>
-              </button>
-              <button
-                type="button"
-                disabled={sharingCard}
-                onClick={() =>
-                  void handleShareAyahCard(
-                    selectedVerseObj.surahNumber,
-                    selectedVerseObj.ayahNumber,
-                    selectedVerseObj.textUthmani,
-                  )
-                }
-                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25 disabled:opacity-50"
-              >
-                <Share2 className="h-3 w-3" />
-                <span>{sharingCard ? 'جارٍ التجهيز...' : 'مشاركة كصورة'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onPlayPageFrom(pageNumber, selectedVerseObj.verseKey)}
-                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25"
-              >
-                <Volume2 className="h-3 w-3" />
-                <span>لنهاية الصفحة</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void handleToggleBookmark(
-                    selectedVerseObj.verseKey,
-                    selectedVerseObj.surahNumber,
-                    selectedVerseObj.ayahNumber,
-                  )
-                }
-                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25"
-              >
-                {bookmarksMap.has(selectedVerseObj.verseKey) ? (
-                  <>
-                    <BookmarkCheck className="h-3 w-3 text-[#f6de9b]" />
-                    <span>محفوظة</span>
-                  </>
-                ) : (
-                  <>
-                    <Bookmark className="h-3 w-3" />
-                    <span>علامة</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* On-Demand Concise Tafsir Al-Muyassar Drawer (#8) */}
-          {tafsirOpen ? (
-            <div className="rounded-xl border border-white/15 bg-black/25 px-3 py-2 text-xs leading-relaxed text-emerald-50">
-              {tafsirLoading ? (
-                <span className="text-[#f6de9b]">جارٍ جلب التفسير الميسّر...</span>
-              ) : tafsirError ? (
-                <span className="text-amber-300">{tafsirError}</span>
-              ) : tafsirEntry ? (
-                <div>
-                  <p>{tafsirEntry.text}</p>
-                  <div className="mt-1 text-[10px] font-bold text-[#f6de9b]/80">{tafsirEntry.sourceNameAr}</div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Authentic Single-Screen No-Scroll Madani Mushaf Page Frame (Swipe #1 + Smooth Turn + Double-Tap Zen #10) */}
-      <div
-        key={`mushaf-frame-${pageNumber}`}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        className={`mushaf-page-frame relative flex min-h-0 flex-1 flex-col justify-between rounded-2xl px-3 py-1.5 sm:rounded-3xl sm:px-7 sm:py-2.5 ${
-          turnDir === 'next' ? 'mushaf-turn-next' : turnDir === 'prev' ? 'mushaf-turn-prev' : ''
-        }`}
-      >
-        {/* Mushaf Top Metadata Header */}
-        <div className="mb-0.5 flex shrink-0 items-center justify-between border-b border-[#d9c59a]/70 pb-0.5 text-[11px] font-semibold text-[#5b4721] sm:mb-1 sm:pb-1 sm:text-xs">
-          <div className="flex items-center gap-1.5">
-            <span>الجزء {toArabicIndicDigits(structuralMeta.juzNumber)}</span>
-            <span className="text-[#c5a463]">•</span>
-            <span>
-              الحزب {toArabicIndicDigits(structuralMeta.hizbNumber)} ({formatQuarterLabel(structuralMeta.quarterInHizb)})
             </span>
-          </div>
-          <span className="font-bold text-[#0f2e25]">
-            {structuralMeta.surahNumbersOnPage.map((s) => getSurahInfo(s).nameAr).join(' • ')}
-          </span>
+          </button>
+          <IconButton
+            label={hideTextForRecitation ? 'أظهر النص' : 'أخفِ النص للتسميع'}
+            active={hideTextForRecitation}
+            onClick={onToggleHideText}
+          >
+            {hideTextForRecitation ? <Eye className="size-5" /> : <EyeOff className="size-5" />}
+          </IconButton>
+          <IconButton label="ابحث في القرآن" onClick={onOpenSearch}>
+            <Search className="size-5" />
+          </IconButton>
+          <IconButton label="خيارات الصفحة" onClick={() => setOptionsOpen(true)}>
+            <SlidersHorizontal className="size-5" />
+          </IconButton>
+          <IconButton label="قراءة بملء الشاشة" onClick={onToggleFocusMode}>
+            <Maximize2 className="size-5" />
+          </IconButton>
         </div>
+      ) : null}
 
-        {/* Page Body — Authentic 15-line Shimmer Skeleton (Zero CLS) + ResizeObserver Exact Fit */}
-        {loading ? (
-          <div className="mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly px-1 py-1" aria-label={`جارٍ تحميل صفحة ${pageNumber}`}>
-            {Array.from({ length: pageNumber <= 2 ? 8 : 15 }, (_, idx) => (
-              <div
-                key={idx}
-                className="wirdi-skeleton-line h-3.5 sm:h-4"
-                style={{ width: idx % 4 === 3 ? '86%' : '100%', marginInline: 'auto' }}
-              />
-            ))}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          key={`mushaf-frame-${pageNumber}`}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          className={cx(
+            'mushaf-page-frame relative flex min-h-0 flex-1 flex-col justify-between rounded-xl px-3 py-1.5 sm:px-7 sm:py-3',
+            turnDir === 'next' && 'mushaf-turn-next',
+            turnDir === 'prev' && 'mushaf-turn-prev',
+          )}
+        >
+          {/* As printed: juz on one side, surah on the other */}
+          <div className="flex h-7 shrink-0 items-center justify-between gap-2 px-1 text-[13px]">
+            <span className="truncate">
+              {structuralMeta.surahNumbersOnPage.map((n) => `سورة ${surahName(n)}`).join('، ')}
+            </span>
+            {focusMode ? (
+              <button
+                type="button"
+                onClick={onToggleFocusMode}
+                className="relative inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary-ink after:absolute after:-inset-2.5"
+              >
+                <Minimize2 className="size-3.5" />
+                إنهاء ملء الشاشة
+              </button>
+            ) : null}
+            <span className="shrink-0">الجزء {toArabicIndicDigits(structuralMeta.juzNumber)}</span>
           </div>
-        ) : error ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
-            <p className="max-w-md text-xs font-semibold text-red-700">{error}</p>
-            <button
-              type="button"
-              onClick={() => onChangePage(pageNumber)}
-              className="rounded-xl bg-[#0f2e25] px-4 py-1.5 text-xs font-bold text-white"
+
+          {loading ? (
+            <div
+              role="status"
+              aria-label={`جارٍ تحميل صفحة ${pageNumber}`}
+              className="mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly px-1 py-1"
             >
-              إعادة المحاولة
-            </button>
-          </div>
-        ) : useQcfRendering ? (
-          <div
-            ref={bodyContainerRef}
-            className={`mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly px-0.5 py-0.5 select-none ${
-              fontScale > 1.02 ? 'overflow-y-auto' : 'overflow-hidden'
-            }`}
-            style={{
-              fontFamily: `'${getQcfFontFamily(pageNumber)}', 'Amiri Quran', serif`,
-              fontSize: qcfComputedFontSize,
-            }}
-          >
-            {lineGroups.map((group) => (
-              <React.Fragment key={group.lineNumber}>
-                {group.surahStartsBefore.map((sNum) => {
-                  const sInfo = getSurahInfo(sNum);
-                  return (
-                    <div key={`hdr-${sNum}`} className="my-1 text-center font-sans">
-                      <div className="surah-ornament-banner mx-auto rounded-lg px-3 py-0.5 text-sm font-extrabold text-[#0f2e25]">
-                        سورة {sInfo.nameAr}
-                      </div>
-                      {sNum !== 1 && sNum !== 9 ? (
-                        <div className="font-uthmani text-base leading-normal text-[#2c3b35]">
-                          بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-
+              {Array.from({ length: pageNumber <= 2 ? 8 : 15 }, (_, idx) => (
                 <div
-                  className={`mushaf-line-qcf ${
-                    pageNumber <= 2 || group.items.length <= 5 ? 'mushaf-line-qcf-centered' : ''
-                  }`}
-                >
-                  {group.items.map((item) => {
-                    const isActiveVerse = activeVerseKey === item.verseKey;
-                    const isActiveWord = isActiveVerse && activeWordPosition === item.word.position;
-                    const isSelected = selectedVerseKey === item.verseKey;
-                    const isBookmarked = bookmarksMap.has(item.verseKey);
-                    const isBlurred = hideTextForRecitation && !revealedVerses.has(item.verseKey);
-
-                    return (
-                      <span
-                        key={`${item.verseKey}-${item.word.id}`}
-                        onClick={() => handleVerseTap(item.verseKey)}
-                        onPointerDown={() => startLongPress(item.surahNumber, item.ayahNumber, item.verseKey)}
-                        onPointerUp={cancelLongPress}
-                        onPointerLeave={cancelLongPress}
-                        onPointerCancel={cancelLongPress}
-                        className={`cursor-pointer rounded-md px-[1px] transition-colors ${
-                          isActiveWord
-                            ? 'mushaf-ayah-active-glow bg-[#d4a948]/55 text-[#0a231b]'
-                            : isActiveVerse
-                              ? 'mushaf-ayah-active-glow bg-[#e9d59c]/50 text-[#0f2e25]'
-                              : isSelected
-                                ? 'bg-[#0f2e25]/12'
-                                : 'hover:bg-[#d9c59a]/25'
-                        } ${isBookmarked && item.word.charTypeName === 'end' ? 'text-[#b88a2d]' : ''} ${
-                          isBlurred && item.word.charTypeName !== 'end' ? 'blur-[7px] hover:blur-[3px]' : ''
-                        }`}
-                        title={`${item.verseKey} — اضغط للتفسير والمشاركة • اضغط مطوّلاً لتكرار 3×`}
-                      >
-                        {item.word.codeV2 || item.word.textUthmani}
-                      </span>
-                    );
-                  })}
-                </div>
-              </React.Fragment>
-            ))}
-          </div>
-        ) : (
-          /* Clean Unicode Uthmani Rendering (Amiri Quran) with exact verse markers */
-          <div
-            className="font-uthmani text-justify text-[#14201b]"
-            style={{ fontSize: `${(1.55 * fontScale).toFixed(2)}rem` }}
-          >
-            {pageData?.verses.map((v) => {
-              const isActiveVerse = activeVerseKey === v.verseKey;
-              const isSelected = selectedVerseKey === v.verseKey;
-              const isBookmarked = bookmarksMap.has(v.verseKey);
-              const isBlurred = hideTextForRecitation && !revealedVerses.has(v.verseKey);
-              const showSurahHeader = v.ayahNumber === 1;
-              const sInfo = getSurahInfo(v.surahNumber);
-
-              return (
-                <React.Fragment key={v.verseKey}>
-                  {showSurahHeader ? (
-                    <div className="my-3 text-center font-sans">
-                      <div className="surah-ornament-banner mx-auto rounded-xl px-4 py-1.5 text-base font-extrabold text-[#0f2e25]">
-                        سورة {sInfo.nameAr}
-                      </div>
-                      {v.surahNumber !== 1 && v.surahNumber !== 9 ? (
-                        <div className="font-uthmani mt-1 text-lg text-[#2c3b35]">
-                          بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ
-                        </div>
+                  key={idx}
+                  className="skeleton h-3 sm:h-3.5"
+                  style={{ width: pageNumber <= 2 ? `${58 + (idx % 3) * 9}%` : '100%', marginInline: 'auto' }}
+                />
+              ))}
+            </div>
+          ) : error ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+              <WifiOff className="size-8 text-primary" aria-hidden="true" />
+              <p className="max-w-xs text-sm leading-relaxed">{error}</p>
+              <Button onClick={() => setRetryToken((n) => n + 1)}>أعد المحاولة</Button>
+            </div>
+          ) : useQcfRendering ? (
+            <div
+              ref={bodyContainerRef}
+              className={cx(
+                'mx-auto flex min-h-0 w-full max-w-[530px] flex-1 flex-col justify-evenly px-0.5 py-0.5 select-none',
+                fontScale > 1.02 ? 'overflow-y-auto' : 'overflow-hidden',
+              )}
+              style={{
+                fontFamily: `'${getQcfFontFamily(pageNumber)}', 'Amiri Quran', serif`,
+                fontSize: qcfComputedFontSize,
+              }}
+            >
+              {lineGroups.map((group) => (
+                <React.Fragment key={group.lineNumber}>
+                  {group.surahStartsBefore.map((sNum) => (
+                    <div key={`hdr-${sNum}`} className="my-0.5 text-center">
+                      <SurahBanner name={surahName(sNum)} />
+                      {sNum !== 1 && sNum !== 9 ? (
+                        <div className="font-uthmani text-base leading-normal!">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>
                       ) : null}
                     </div>
-                  ) : null}
-                  <span
-                    onClick={() => handleVerseTap(v.verseKey)}
-                    className={`cursor-pointer rounded-lg px-1 transition ${
-                      isActiveVerse
-                        ? 'bg-[#e9d59c]/60 text-[#0f2e25]'
-                        : isSelected
-                          ? 'bg-[#0f2e25]/12'
-                          : 'hover:bg-[#d9c59a]/25'
-                    }`}
+                  ))}
+
+                  <div
+                    className={cx(
+                      'mushaf-line-qcf',
+                      (pageNumber <= 2 || group.items.length <= 5) && 'mushaf-line-qcf-centered',
+                    )}
+                    /* When height is the limit, keep natural word spacing instead of stretching the line */
+                    style={{ maxWidth: `${(widestLineEm * 1.1).toFixed(2)}em` }}
                   >
-                    <span className={isBlurred ? 'blur-[7px] transition' : ''}>{v.textUthmani}</span>
-                    <span
-                      className={`mx-1.5 inline-block text-[0.78em] font-semibold ${
-                        isBookmarked ? 'text-[#b88a2d]' : 'text-[#0f2e25]/80'
-                      }`}
-                    >
-                      ﴿{toArabicIndicDigits(v.ayahNumber)}﴾
-                    </span>
-                  </span>{' '}
+                    {group.items.map((item) => {
+                      const isActiveVerse = activeVerseKey === item.verseKey;
+                      const isActiveWord = isActiveVerse && activeWordPosition === item.word.position;
+                      const isSelected = selectedVerseKey === item.verseKey;
+                      const isEnd = item.word.charTypeName === 'end';
+                      const isBlurred = hideTextForRecitation && !revealedVerses.has(item.verseKey);
+
+                      return (
+                        <span
+                          key={`${item.verseKey}-${item.word.id}`}
+                          data-state={isActiveWord ? 'word' : isActiveVerse ? 'verse' : isSelected ? 'selected' : undefined}
+                          onClick={() => handleVerseTap(item.verseKey)}
+                          onPointerDown={() => startLongPress(item.surahNumber, item.ayahNumber, item.verseKey)}
+                          onPointerUp={cancelLongPress}
+                          onPointerLeave={cancelLongPress}
+                          onPointerCancel={cancelLongPress}
+                          /* One keyboard stop per ayah, on its marker */
+                          {...(isEnd
+                            ? {
+                                role: 'button',
+                                tabIndex: 0,
+                                'aria-label': `خيارات الآية ${item.ayahNumber} من سورة ${surahName(item.surahNumber)}`,
+                                onKeyDown: (e: React.KeyboardEvent) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleVerseTap(item.verseKey);
+                                  }
+                                },
+                              }
+                            : {})}
+                          className={cx(
+                            'ayah-word',
+                            isEnd && bookmarksMap.has(item.verseKey) && 'text-accent-ink',
+                            isBlurred && !isEnd && 'blur-[7px]',
+                          )}
+                        >
+                          {item.word.codeV2 || item.word.textUthmani}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </React.Fragment>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Mushaf Bottom Page Number & Quick Actions */}
-        <div className="mt-0.5 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-[#d9c59a]/70 pt-1 sm:mt-1 sm:pt-1.5">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onPlayPageFrom(pageNumber)}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#0f2e25] px-2.5 py-1 text-[11px] font-bold text-[#f6de9b] transition hover:bg-[#19473a]"
+              ))}
+            </div>
+          ) : (
+            <div
+              className="font-uthmani min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 text-justify"
+              style={{ fontSize: `${(1.55 * fontScale).toFixed(2)}rem` }}
             >
-              <Play className="h-3 w-3 fill-current" />
-              <span>تلاوة الصفحة</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenQuickReview(pageNumber)}
-              className="hidden items-center gap-1 rounded-lg border border-[#0f2e25]/25 bg-[#f2e8d0] px-2.5 py-1 text-[11px] font-bold text-[#0f2e25] hover:bg-[#e8d9b4] sm:inline-flex"
-            >
-              <Sparkles className="h-3 w-3" />
-              <span>مراجعة</span>
-            </button>
-          </div>
+              {pageData?.verses.map((v) => {
+                const isActiveVerse = activeVerseKey === v.verseKey;
+                const isSelected = selectedVerseKey === v.verseKey;
+                const isBlurred = hideTextForRecitation && !revealedVerses.has(v.verseKey);
 
-          {/* Center Page Number Medallion */}
-          <div className="flex items-center gap-1.5">
+                return (
+                  <React.Fragment key={v.verseKey}>
+                    {v.ayahNumber === 1 ? (
+                      <div className="my-3 text-center">
+                        <SurahBanner name={surahName(v.surahNumber)} />
+                        {v.surahNumber !== 1 && v.surahNumber !== 9 ? (
+                          <div className="mt-1 text-lg">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      data-state={isActiveVerse ? 'verse' : isSelected ? 'selected' : undefined}
+                      onClick={() => handleVerseTap(v.verseKey)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleVerseTap(v.verseKey);
+                      }}
+                      className="ayah-word"
+                    >
+                      <span className={isBlurred ? 'blur-[7px]' : ''}>{v.textUthmani}</span>
+                      <span
+                        className={cx(
+                          'mx-1.5 inline-block text-[0.78em]',
+                          bookmarksMap.has(v.verseKey) ? 'text-accent-ink' : 'text-primary-ink',
+                        )}
+                      >
+                        ﴿{toArabicIndicDigits(v.ayahNumber)}﴾
+                      </span>
+                    </span>{' '}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex h-8 shrink-0 items-center justify-center gap-3">
             <button
               type="button"
               disabled={pageNumber <= 1}
-              onClick={() => onChangePage(Math.max(1, pageNumber - 1))}
-              className="rounded-full border border-[#d9c59a] bg-white p-1 text-[#0f2e25] transition hover:bg-[#f2e8d0] disabled:opacity-35"
-              title="الصفحة السابقة"
+              onClick={() => onChangePage(pageNumber - 1)}
+              aria-label="الصفحة السابقة"
+              className="relative flex size-8 items-center justify-center rounded-full text-ink-2 after:absolute after:-inset-1.5 hover:bg-primary-soft hover:text-primary-ink disabled:opacity-30"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="size-5" />
             </button>
-            <span className="rounded-full border border-[#c8a863] bg-[#0f2e25] px-3.5 py-0.5 text-xs font-extrabold text-[#f7e2a4]">
-              صفحة {toArabicIndicDigits(pageNumber)}
-            </span>
+            <button
+              type="button"
+              onClick={() => setIndexOpen(true)}
+              aria-label={`صفحة ${pageNumber}، انتقل إلى صفحة أخرى`}
+              className="relative min-w-14 rounded-full border border-(--paper-line-2) px-3 py-0.5 text-[15px] font-medium after:absolute after:-inset-2 hover:border-primary"
+            >
+              {toArabicIndicDigits(pageNumber)}
+            </button>
             <button
               type="button"
               disabled={pageNumber >= TOTAL_PAGES}
-              onClick={() => onChangePage(Math.min(TOTAL_PAGES, pageNumber + 1))}
-              className="rounded-full border border-[#d9c59a] bg-white p-1 text-[#0f2e25] transition hover:bg-[#f2e8d0] disabled:opacity-35"
-              title="الصفحة التالية"
+              onClick={() => onChangePage(pageNumber + 1)}
+              aria-label="الصفحة التالية"
+              className="relative flex size-8 items-center justify-center rounded-full text-ink-2 after:absolute after:-inset-1.5 hover:bg-primary-soft hover:text-primary-ink disabled:opacity-30"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="size-5" />
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => onOpenVerifyPage(pageNumber)}
-            className="inline-flex items-center gap-1 rounded-lg border border-emerald-700/25 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-900 hover:bg-emerald-100"
-            title="مطابقة نص وسطور هذه الصفحة مع المصدر المرجعي"
-          >
-            <ShieldCheck className="h-3 w-3" />
-            <span>{pageData?.verificationPassed ? 'موثّقة ✓' : 'مطابقة'}</span>
-          </button>
         </div>
+
+        {/* Ayah actions float over the page, so the text never reflows under the finger */}
+        {selectedVerseObj ? (
+          <div
+            role="region"
+            aria-label={`خيارات الآية ${selectedVerseObj.ayahNumber}`}
+            className={cx(
+              'on-ground rise-in absolute inset-x-1.5 z-10 flex max-h-[55%] flex-col rounded-2xl bg-ground text-on-ground shadow-float sm:inset-x-6',
+              panelOnTop ? 'top-1.5' : 'bottom-1.5',
+            )}
+          >
+            <div className="flex shrink-0 items-center justify-between ps-4 pe-1 pt-1">
+              <span className="text-sm font-semibold">
+                سورة {surahName(selectedVerseObj.surahNumber)}، الآية {selectedVerseObj.ayahNumber}
+              </span>
+              <IconButton
+                label="أغلق خيارات الآية"
+                className="text-white! hover:bg-white/12!"
+                onClick={() => setSelectedVerseKey(null)}
+              >
+                <X className="size-5" />
+              </IconButton>
+            </div>
+            <div className="grid shrink-0 grid-cols-6 gap-0.5 px-1.5 pb-2.5">
+              {[
+                {
+                  label: 'اسمعها',
+                  icon: <Play className="size-5 fill-current" />,
+                  onClick: () => onPlayAyah(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber),
+                },
+                {
+                  label: 'أكمل منها',
+                  icon: <ListStart className="size-5" />,
+                  onClick: () => onPlayPageFrom(pageNumber, selectedVerseObj.verseKey),
+                },
+                {
+                  label: 'كرّر 3',
+                  icon: <Repeat className="size-5" />,
+                  onClick: () => {
+                    onPlayAyahRepeat(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber, 3);
+                    toast(`تتكرر الآية ${selectedVerseObj.ayahNumber} ثلاث مرات.`);
+                  },
+                },
+                {
+                  label: 'التفسير',
+                  icon: <BookOpen className="size-5" />,
+                  active: tafsirOpen,
+                  onClick: () => void handleToggleTafsir(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber),
+                },
+                {
+                  label: selectedBookmarked ? 'محفوظة' : 'علامة',
+                  icon: selectedBookmarked ? (
+                    <BookmarkCheck className="size-5 text-accent" />
+                  ) : (
+                    <Bookmark className="size-5" />
+                  ),
+                  onClick: () =>
+                    void handleToggleBookmark(
+                      selectedVerseObj.verseKey,
+                      selectedVerseObj.surahNumber,
+                      selectedVerseObj.ayahNumber,
+                    ),
+                },
+                {
+                  label: sharingCard ? 'لحظة…' : 'صورة',
+                  icon: <ImageDown className="size-5" />,
+                  disabled: sharingCard,
+                  onClick: () =>
+                    void handleShareAyahCard(
+                      selectedVerseObj.surahNumber,
+                      selectedVerseObj.ayahNumber,
+                      selectedVerseObj.textUthmani,
+                    ),
+                },
+              ].map((a) => (
+                <button
+                  key={a.label}
+                  type="button"
+                  disabled={a.disabled}
+                  aria-pressed={a.active}
+                  onClick={a.onClick}
+                  className={cx(
+                    'flex h-14 flex-col items-center justify-center gap-1 rounded-xl text-xs disabled:opacity-50',
+                    a.active ? 'bg-white/18' : 'hover:bg-white/12',
+                  )}
+                >
+                  {a.icon}
+                  {a.label}
+                </button>
+              ))}
+            </div>
+
+            {tafsirOpen ? (
+              <div
+                className="min-h-0 overflow-y-auto overscroll-contain border-t border-white/12 px-4 py-3 text-sm leading-loose"
+                aria-live="polite"
+              >
+                {tafsirLoading ? (
+                  <span className="text-on-ground-2">جارٍ تحميل التفسير…</span>
+                ) : tafsirError ? (
+                  <span className="text-accent">{tafsirError}</span>
+                ) : tafsirEntry ? (
+                  <>
+                    <p>{tafsirEntry.text}</p>
+                    <p className="mt-2 text-xs text-on-ground-2">{tafsirEntry.sourceNameAr}</p>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
+
+      <MushafIndexSheet
+        open={indexOpen}
+        onClose={() => setIndexOpen(false)}
+        currentPage={pageNumber}
+        currentSurah={structuralMeta.firstSurah}
+        currentJuz={structuralMeta.juzNumber}
+        onSelectPage={(p) => {
+          setIndexOpen(false);
+          onChangePage(p);
+        }}
+      />
+
+      <Sheet open={optionsOpen} onClose={() => setOptionsOpen(false)} title={`خيارات صفحة ${pageNumber}`}>
+        <div className="space-y-5">
+          <div>
+            <h3 className="mb-2 text-sm font-medium">لون الصفحة</h3>
+            <Segmented
+              label="لون الصفحة"
+              value={themeMode}
+              onChange={onChangeTheme}
+              options={[
+                { value: 'light', label: 'نهاري' },
+                { value: 'sepia', label: 'ورقي' },
+                { value: 'dark', label: 'ليلي' },
+              ]}
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-sm font-medium">الخط</h3>
+            <Segmented
+              label="الخط"
+              value={fontMode}
+              onChange={(v) => {
+                if (v !== fontMode) onToggleFontMode();
+              }}
+              options={[
+                { value: 'qcf_v2', label: 'مصحف المدينة' },
+                { value: 'uthmani_unicode', label: 'نص عثماني' },
+              ]}
+            />
+          </div>
+          <div>
+            <div className="mb-2 flex items-center justify-between text-sm">
+              <h3 className="font-medium">حجم الخط</h3>
+              <span className="tabular text-ink-2">{Math.round(fontScale * 100)}%</span>
+            </div>
+            <div className="card flex items-center gap-3 px-4 py-2">
+              <span aria-hidden="true" className="text-sm">
+                أ
+              </span>
+              <input
+                type="range"
+                min={0.8}
+                max={1.3}
+                step={0.1}
+                value={fontScale}
+                onChange={(e) => onChangeFontScale(Number(Number(e.target.value).toFixed(2)))}
+                aria-label="حجم الخط"
+                className="h-8 flex-1 accent-primary"
+              />
+              <span aria-hidden="true" className="text-2xl">
+                أ
+              </span>
+            </div>
+          </div>
+          <div className="card divide-y divide-line">
+            <SwitchRow
+              title="وضع التسميع"
+              hint="يخفي الآيات، والمس الآية لتظهر"
+              checked={hideTextForRecitation}
+              onChange={onToggleHideText}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="page-note" className="mb-2 block text-sm font-medium">
+              ملاحظتك على الصفحة
+            </label>
+            <textarea
+              id="page-note"
+              rows={3}
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              placeholder="متشابهات، مواضع وقف، أو تدبر…"
+              className="field w-full py-2.5 leading-relaxed"
+            />
+            <Button variant="tonal" size="sm" className="mt-2" onClick={() => void handleSaveNote()}>
+              احفظ الملاحظة
+            </Button>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button
+              variant="outline"
+              icon={<Sparkles className="size-4" />}
+              onClick={() => {
+                setOptionsOpen(false);
+                onOpenQuickReview(pageNumber);
+              }}
+            >
+              سجّل مراجعة للصفحة
+            </Button>
+            <Button
+              variant="outline"
+              icon={<ShieldCheck className="size-4" />}
+              onClick={() => {
+                setOptionsOpen(false);
+                onOpenVerifyPage(pageNumber);
+              }}
+            >
+              طابق نص الصفحة
+            </Button>
+          </div>
+          {pageData?.verificationPassed ? <Notice>نص هذه الصفحة مطابق للمصدر المرجعي.</Notice> : null}
+          <p className="text-xs leading-relaxed text-ink-2">
+            المس الآية لخياراتها، واضغط عليها مطولاً لتتكرر ثلاث مرات. اسحب يميناً للصفحة التالية، والمس مرتين لملء الشاشة.
+          </p>
+        </div>
+      </Sheet>
     </div>
   );
 };

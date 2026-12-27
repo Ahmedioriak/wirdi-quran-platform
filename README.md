@@ -35,7 +35,7 @@ npm run organize:alafasy
 ## الاختبارات والتحقق
 
 ```bash
-npm test                 # اختبارات Vitest (11 اختباراً)
+npm test                 # اختبارات Vitest (15 اختباراً)
 npm run build            # فحص TypeScript وبناء الإنتاج PWA
 npm run verify:mushaf    # بوابة مطابقة النص العثماني والصفحات
 npm run verify:reciters  # التحقق من توفر الـ 114 سورة للشيخ مشاري العفاسي
@@ -53,6 +53,11 @@ npm run verify:reciters  # التحقق من توفر الـ 114 سورة للش
    ```
    VITE_AUDIO_BASE_URL=https://audio.yourdomain.com/mishary-alafasy
    ```
+
+---
+
+## التصميم
+نظام الألوان والخطوط والمكوّنات موثّق في [DESIGN.md](./DESIGN.md).
 
 ---
 

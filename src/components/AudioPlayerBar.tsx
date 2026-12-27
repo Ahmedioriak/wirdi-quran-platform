@@ -1,402 +1,405 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Car,
-  ChevronDown,
   ChevronUp,
-  Headphones,
   Moon,
   Pause,
   Play,
   Radio,
   Repeat,
+  RotateCcw,
+  RotateCw,
+  ScrollText,
   SkipBack,
   SkipForward,
-  WifiOff,
 } from 'lucide-react';
 import { RECITERS } from '../data/reciters';
-import { getSurahInfo, TOTAL_PAGES } from '../data/quranMeta';
+import { TOTAL_PAGES } from '../data/quranMeta';
 import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
+import { arabicError, formatClock, surahName } from '../lib/format';
+import { Button, cx, IconButton, Notice, NumberField, Segmented, Sheet, Spinner, SwitchRow } from './ui';
 
 interface AudioPlayerBarProps {
   snapshot: AudioEngineSnapshot;
   currentMushafPage: number;
-  docked?: boolean;
+  /** On the Mushaf tab, an idle player offers the page being read */
+  onMushaf?: boolean;
   onJumpToAudioPage?: (page: number) => void;
   onOpenDrivingMode?: () => void;
 }
 
-function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return '00:00';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 const REPEAT_OPTIONS = [
-  { value: 1, label: '1×' },
-  { value: 3, label: '3×' },
-  { value: 5, label: '5×' },
-  { value: 10, label: '10×' },
-  { value: 0, label: '∞' },
+  { value: 1, label: 'مرة' },
+  { value: 3, label: '3' },
+  { value: 5, label: '5' },
+  { value: 10, label: '10' },
+  { value: 0, label: 'دائم' },
 ];
 
-const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
+const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5].map((v) => ({ value: v, label: <span dir="ltr">{v}×</span> }));
+
+type SleepChoice = 'off' | '15' | '30' | 'end';
+
+const SLEEP_OPTIONS: Array<{ value: SleepChoice; label: string }> = [
+  { value: 'off', label: 'بلا' },
+  { value: '15', label: '15 د' },
+  { value: '30', label: '30 د' },
+  { value: 'end', label: 'آخر السورة' },
+];
+
+function sleepChoice(s: AudioEngineSnapshot): SleepChoice {
+  if (s.sleepTimerMode === 'end_of_surah') return 'end';
+  if (s.sleepTimerMode === 'minutes') return s.sleepTimerRemainingSec > 15 * 60 ? '30' : '15';
+  return 'off';
+}
+
+const Scrubber: React.FC<{ snapshot: AudioEngineSnapshot; onDark?: boolean }> = ({ snapshot, onDark }) => {
+  const max = Math.max(1, snapshot.durationSec || 1);
+  const value = Math.min(snapshot.currentTimeSec, max);
+  return (
+    <input
+      type="range"
+      dir="ltr"
+      min={0}
+      max={max}
+      step={0.25}
+      value={value}
+      onChange={(e) => audioEngine.seekTo(Number(e.target.value))}
+      aria-label="موضع التلاوة"
+      aria-valuetext={`${formatClock(value)} من ${formatClock(snapshot.durationSec)}`}
+      className="scrubber w-full min-w-0 flex-1"
+      style={
+        {
+          '--pos': `${(value / max) * 100}%`,
+          ...(onDark ? { '--scrub-rest': 'rgb(255 255 255 / 0.24)', '--scrub-ring': 'var(--ground)' } : {}),
+        } as React.CSSProperties
+      }
+    />
+  );
+};
+
+const PlayGlyph: React.FC<{ snapshot: AudioEngineSnapshot; className: string }> = ({ snapshot, className }) =>
+  snapshot.status === 'loading' ? (
+    <Spinner className={className} />
+  ) : snapshot.isPlaying ? (
+    <Pause className={cx(className, 'fill-current')} />
+  ) : (
+    <Play className={cx(className, 'fill-current')} />
+  );
 
 export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   snapshot,
   currentMushafPage,
-  docked = false,
+  onMushaf = false,
   onJumpToAudioPage,
   onOpenDrivingMode,
 }) => {
-  const [expanded, setExpanded] = useState(false);
-  const [rangeStart, setRangeStart] = useState(snapshot.rangeStartPage || currentMushafPage);
-  const [rangeEnd, setRangeEnd] = useState(
-    Math.min(TOTAL_PAGES, (snapshot.rangeStartPage || currentMushafPage) + 2),
-  );
+  const [open, setOpen] = useState(false);
+  const [rangeStart, setRangeStart] = useState(currentMushafPage);
+  const [rangeEnd, setRangeEnd] = useState(Math.min(TOTAL_PAGES, currentMushafPage + 2));
 
-  const surah = getSurahInfo(snapshot.surahNumber);
+  useEffect(() => {
+    if (!open) return;
+    setRangeStart(currentMushafPage);
+    setRangeEnd(Math.min(TOTAL_PAGES, currentMushafPage + 2));
+    // Reset only when the sheet opens, so typing is never overwritten while following along
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
-  const modeLabelAr =
-    snapshot.playbackMode === 'surah'
-      ? 'سورة كاملة'
-      : snapshot.playbackMode === 'ayah'
-        ? 'آية محددة'
-        : snapshot.playbackMode === 'page'
-          ? 'صفحة محددة'
-          : snapshot.playbackMode === 'range'
-            ? `مقطع (ص ${snapshot.rangeStartPage}–${snapshot.rangeEndPage})`
-            : 'تشغيل متواصل أثناء العمل';
+  const offerPage =
+    onMushaf && !snapshot.isPlaying && snapshot.status !== 'loading' && snapshot.pageNumber !== currentMushafPage;
+
+  const errorText = snapshot.errorMessage
+    ? arabicError(snapshot.errorMessage, 'لم تبدأ التلاوة. تحقق من اتصالك بالإنترنت، أو جرّب قارئاً آخر.')
+    : null;
+
+  const title = offerPage ? `تلاوة صفحة ${currentMushafPage}` : `سورة ${surahName(snapshot.surahNumber)}`;
+  const pct = snapshot.durationSec > 0 ? (snapshot.currentTimeSec / snapshot.durationSec) * 100 : 0;
+
+  const togglePlay = () => {
+    if (offerPage) void audioEngine.playPage(currentMushafPage);
+    else void audioEngine.togglePlayPause();
+  };
+
+  const playLabel = offerPage ? `شغّل صفحة ${currentMushafPage}` : snapshot.isPlaying ? 'إيقاف مؤقت' : 'تشغيل';
 
   return (
-    <div
-      className={`${
-        docked ? 'relative z-40 shrink-0' : 'fixed inset-x-0 bottom-0 z-40'
-      } border-t border-[#d9ae4e]/25 bg-[#091e17]/95 pb-[env(safe-area-inset-bottom)] text-white shadow-[0_-8px_28px_-12px_rgba(0,0,0,0.45)] backdrop-blur-xl`}
-    >
-      <div className="mx-auto max-w-5xl px-3 py-1.5 sm:px-5 sm:py-2">
-        {/* Status or Error Banner */}
-        {snapshot.errorMessage ? (
-          <div className="mb-1.5 flex items-center gap-2 rounded-xl bg-amber-500/20 px-2.5 py-1 text-[11px] text-amber-200">
-            <WifiOff className="h-3.5 w-3.5 shrink-0" />
-            <span>{snapshot.errorMessage}</span>
-          </div>
+    <>
+      <div
+        role="region"
+        aria-label="مشغل التلاوة"
+        className="on-ground relative overflow-hidden rounded-2xl bg-ground text-on-ground shadow-float"
+      >
+        {errorText ? (
+          <p role="alert" className="border-b border-white/10 px-4 py-2 text-xs leading-relaxed text-accent">
+            {errorText}
+          </p>
         ) : null}
 
-        {/* Ultra-Compact Single-Row Primary Bar (never wraps into 3 tall lines on iPhone) */}
-        <div className="flex items-center justify-between gap-2">
-          {/* Reciter & Current Position Info */}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-xs font-extrabold text-[#f6de9b] sm:text-sm">
-                {snapshot.reciter.nameAr}
-              </span>
-              <span className="hidden rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-100 sm:inline-block">
-                {modeLabelAr}
-              </span>
-              {snapshot.isFromOfflineCache ? (
-                <span className="hidden rounded-md bg-emerald-400/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 sm:inline-block">
-                  {snapshot.localLibraryReady && snapshot.reciter.id === 'alafasy'
-                    ? 'محلي 114/114 ✓'
-                    : 'دون إنترنت ✓'}
-                </span>
-              ) : null}
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-emerald-100/80">
-              <button
-                type="button"
-                onClick={() => onJumpToAudioPage?.(snapshot.pageNumber)}
-                className="inline-flex min-w-0 items-center gap-1 truncate text-right hover:text-[#f6de9b]"
-                title="الانتقال إلى صفحة المصحف المرتبطة بموضع الصوت"
-              >
-                <BookOpen className="h-3 w-3 shrink-0 text-[#f6de9b]" />
+        <div className="flex h-15 items-center gap-1 ps-2 pe-1">
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={playLabel}
+            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover"
+          >
+            <PlayGlyph snapshot={snapshot} className="size-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label={`${title}، افتح خيارات التلاوة`}
+            className="flex h-full min-w-0 flex-1 items-center gap-2 ps-2 text-start active:scale-100! lg:max-w-72"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="tabular block truncate text-sm font-semibold">{title}</span>
+              <span className="tabular mt-0.5 flex items-center gap-2 text-xs text-on-ground-2">
                 <span className="truncate">
-                  {surah.nameAr} • آية {snapshot.ayahNumber} • ص {snapshot.pageNumber}
+                  {offerPage
+                    ? snapshot.reciter.nameAr
+                    : `الآية ${snapshot.ayahNumber}، ${snapshot.reciter.nameAr}`}
                 </span>
-              </button>
-              {snapshot.queueLength > 1 ? (
-                <span className="shrink-0 text-[10px] text-[#f6de9b]">
-                  ({snapshot.queueIndex + 1}/{snapshot.queueLength})
-                </span>
-              ) : null}
-              {snapshot.repeatCount !== 1 ? (
-                <span className="shrink-0 text-[10px] text-[#f6de9b]">
-                  ×{snapshot.repeatCount === 0 ? '∞' : snapshot.repeatCount}
-                </span>
-              ) : null}
-              {snapshot.sleepTimerMode !== 'off' ? (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-white/10 px-1 py-0.5 text-[10px] font-bold text-[#f6de9b]">
-                  <Moon className="h-2.5 w-2.5" />
-                  <span>
-                    {snapshot.sleepTimerMode === 'end_of_surah'
-                      ? 'نهاية السورة'
-                      : formatTime(snapshot.sleepTimerRemainingSec)}
+                {snapshot.repeatCount !== 1 ? (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 text-accent">
+                    <Repeat className="size-3.5" />
+                    {snapshot.repeatCount === 0 ? '∞' : snapshot.repeatCount}
                   </span>
-                </span>
-              ) : null}
-            </div>
-          </div>
+                ) : null}
+                {snapshot.sleepTimerMode !== 'off' ? (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 text-accent">
+                    <Moon className="size-3.5" />
+                    {snapshot.sleepTimerMode === 'minutes' ? formatClock(snapshot.sleepTimerRemainingSec) : null}
+                  </span>
+                ) : null}
+              </span>
+            </span>
+            <ChevronUp className="size-5 shrink-0 text-on-ground-2 lg:hidden" />
+          </button>
 
-          {/* Core Playback Controls */}
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <button
-              type="button"
+          {/* Wide screens: full transport and scrubber in the bar */}
+          <div className="hidden flex-1 items-center gap-3 px-4 lg:flex" dir="ltr">
+            <IconButton
+              label="السابق"
               onClick={() => void audioEngine.prevStep()}
-              className="rounded-full p-1.5 text-emerald-100 transition hover:bg-white/10"
-              title="السابق"
+              className="text-white! hover:bg-white/12!"
             >
-              <SkipForward className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void audioEngine.togglePlayPause()}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#d9ae4e] text-[#0d2820] shadow-md transition hover:bg-[#e8bf63] active:scale-95 sm:h-10 sm:w-10"
-              title={snapshot.isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
-            >
-              {snapshot.status === 'loading' ? (
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#0d2820] border-t-transparent" />
-              ) : snapshot.isPlaying ? (
-                <Pause className="h-4 w-4 fill-current sm:h-5 sm:w-5" />
-              ) : (
-                <Play className="h-4 w-4 fill-current sm:h-5 sm:w-5" />
-              )}
-            </button>
-
-            <button
-              type="button"
+              <SkipBack className="size-5" />
+            </IconButton>
+            <IconButton
+              label="التالي"
               onClick={() => void audioEngine.nextStep()}
-              className="rounded-full p-1.5 text-emerald-100 transition hover:bg-white/10"
-              title="التالي"
+              className="text-white! hover:bg-white/12!"
             >
-              <SkipBack className="h-4 w-4" />
-            </button>
+              <SkipForward className="size-5" />
+            </IconButton>
+            <span className="tabular w-12 text-right text-xs text-on-ground-2">
+              {formatClock(snapshot.currentTimeSec)}
+            </span>
+            <Scrubber snapshot={snapshot} onDark />
+            <span className="tabular w-12 text-xs text-on-ground-2">{formatClock(snapshot.durationSec)}</span>
+          </div>
 
-            {/* Quick Reciter Switcher (Desktop) */}
-            <select
-              aria-label="تغيير القارئ دون ضياع الموضع"
-              value={snapshot.reciter.id}
-              onChange={(e) => void audioEngine.switchReciter(e.target.value)}
-              className="hidden max-w-[160px] rounded-xl border border-white/15 bg-white/10 px-2 py-1 text-xs font-semibold text-white focus:border-[#d9ae4e] focus:outline-hidden md:block"
-            >
-              {RECITERS.map((r) => (
-                <option key={r.id} value={r.id} className="bg-[#0d2820] text-white">
-                  {r.nameAr}
-                </option>
-              ))}
-            </select>
+          <IconButton
+            label="التالي"
+            onClick={() => void audioEngine.nextStep()}
+            className="text-white! hover:bg-white/12! lg:hidden"
+          >
+            <SkipForward className="size-5" />
+          </IconButton>
+          <span className="me-2 hidden lg:block">
+            <Button variant="glass" size="sm" onClick={() => setOpen(true)}>
+              خيارات التلاوة
+            </Button>
+          </span>
+        </div>
 
+        <div aria-hidden="true" dir="ltr" className="absolute inset-x-0 bottom-0 h-[3px] bg-white/12 lg:hidden">
+          <div className="h-full bg-accent" style={{ width: `${Math.min(100, pct)}%` }} />
+        </div>
+      </div>
+
+      <Sheet open={open} onClose={() => setOpen(false)} title="خيارات التلاوة">
+        <div className="space-y-6">
+          {/* Now playing */}
+          <div className="on-ground rounded-[1.5rem] bg-ground px-5 pt-6 pb-5 text-center text-on-ground">
+            <p className="font-kufi text-3xl font-semibold">سورة {surahName(snapshot.surahNumber)}</p>
             <button
               type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="inline-flex items-center gap-0.5 rounded-xl border border-white/15 bg-white/10 px-2 py-1 text-[11px] font-semibold text-[#f6de9b] hover:bg-white/20"
+              onClick={() => {
+                setOpen(false);
+                onJumpToAudioPage?.(snapshot.pageNumber);
+              }}
+              className="tabular mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13px] text-on-ground-2 hover:bg-white/10"
             >
-              <span>خيارات</span>
-              {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+              <BookOpen className="size-4" />
+              الآية {snapshot.ayahNumber}، صفحة {snapshot.pageNumber}
             </button>
+
+            <div className="mt-3" dir="ltr">
+              <Scrubber snapshot={snapshot} onDark />
+              <div className="tabular flex justify-between text-xs text-on-ground-2">
+                <span>{formatClock(snapshot.currentTimeSec)}</span>
+                <span>{formatClock(snapshot.durationSec)}</span>
+              </div>
+              <div className="mt-2 flex items-center justify-center gap-2.5">
+                <IconButton
+                  label="السابق"
+                  className="text-white! hover:bg-white/12!"
+                  onClick={() => void audioEngine.prevStep()}
+                >
+                  <SkipBack className="size-6" />
+                </IconButton>
+                <IconButton
+                  label="رجوع 10 ثوانٍ"
+                  className="text-white! hover:bg-white/12!"
+                  onClick={() => audioEngine.seekBy(-10)}
+                >
+                  <RotateCcw className="size-5" />
+                </IconButton>
+                <button
+                  type="button"
+                  onClick={() => void audioEngine.togglePlayPause()}
+                  aria-label={snapshot.isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
+                  className="mx-1 flex size-16 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover"
+                >
+                  <PlayGlyph snapshot={snapshot} className="size-7" />
+                </button>
+                <IconButton
+                  label="تقديم 10 ثوانٍ"
+                  className="text-white! hover:bg-white/12!"
+                  onClick={() => audioEngine.seekBy(10)}
+                >
+                  <RotateCw className="size-5" />
+                </IconButton>
+                <IconButton
+                  label="التالي"
+                  className="text-white! hover:bg-white/12!"
+                  onClick={() => void audioEngine.nextStep()}
+                >
+                  <SkipForward className="size-6" />
+                </IconButton>
+              </div>
+            </div>
           </div>
-        </div>
 
-        {/* Precision Custom Golden Progress Scrubber */}
-        <div className="tabular-nums mt-1 flex items-center gap-2 text-[10px] text-emerald-100/70" dir="ltr">
-          <span className="w-8 text-right font-medium">{formatTime(snapshot.currentTimeSec)}</span>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(1, snapshot.durationSec || 1)}
-            step={0.25}
-            value={Math.min(snapshot.currentTimeSec, snapshot.durationSec || 1)}
-            onChange={(e) => audioEngine.seekTo(Number(e.target.value))}
-            aria-label="شريط تقدم التلاوة"
-            className="wirdi-scrubber flex-1 cursor-pointer"
-          />
-          <span className="w-8 font-medium">{formatTime(snapshot.durationSec)}</span>
-        </div>
+          {errorText ? <Notice tone="warn">{errorText}</Notice> : null}
 
-        {/* Expanded Smart Controls Drawer */}
-        {expanded ? (
-          <div className="wirdi-sheet-enter mt-3 space-y-3 border-t border-white/15 pt-3 text-xs">
-            {/* Mobile Reciter Switcher + Modes */}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] text-emerald-100/80">تغيير القارئ (مع الحفاظ على نفس الآية والموضع):</span>
-                <select
-                  value={snapshot.reciter.id}
-                  onChange={(e) => void audioEngine.switchReciter(e.target.value)}
-                  className="rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white"
-                >
-                  {RECITERS.map((r) => (
-                    <option key={r.id} value={r.id} className="bg-[#0d2820] text-white">
-                      {r.nameAr} — {r.timingLabelAr}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {/* Quick Playback Scope Triggers */}
-              <div className="flex flex-wrap items-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void audioEngine.playPage(currentMushafPage)}
-                  className="rounded-xl bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
-                >
-                  تشغيل ص {currentMushafPage}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void audioEngine.playSurah(snapshot.surahNumber, { mode: 'surah' })}
-                  className="rounded-xl bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
-                >
-                  السورة كاملة
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void audioEngine.playSurah(snapshot.surahNumber, { mode: 'continuous' })}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#d9ae4e]/25 px-3 py-1.5 font-bold text-[#f6de9b] hover:bg-[#d9ae4e]/35"
-                >
-                  <Radio className="h-3.5 w-3.5" />
-                  <span>تشغيل متواصل للعمل</span>
-                </button>
-              </div>
+          <div className="space-y-4">
+            <label className="block">
+              <span className="mb-2 block text-sm font-medium">القارئ</span>
+              <select
+                value={snapshot.reciter.id}
+                onChange={(e) => void audioEngine.switchReciter(e.target.value)}
+                className="field w-full"
+              >
+                {RECITERS.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.nameAr}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <h3 className="mb-2 text-sm font-medium">التكرار</h3>
+              <Segmented
+                label="عدد مرات التكرار"
+                value={snapshot.repeatCount}
+                options={REPEAT_OPTIONS}
+                onChange={(v) => audioEngine.setRepeatCount(v)}
+              />
             </div>
-
-            {/* Multi-page Range Playback + Repeat + Speed + Auto-Follow */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              {/* Multi-page range */}
-              <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5">
-                <Headphones className="h-3.5 w-3.5 text-[#f6de9b]" />
-                <span>مقطع من ص</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={TOTAL_PAGES}
-                  value={rangeStart}
-                  onChange={(e) => setRangeStart(Number(e.target.value))}
-                  className="w-12 rounded-md bg-white/15 px-1.5 py-0.5 text-center font-bold text-white"
-                />
-                <span>إلى ص</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={TOTAL_PAGES}
-                  value={rangeEnd}
-                  onChange={(e) => setRangeEnd(Number(e.target.value))}
-                  className="w-12 rounded-md bg-white/15 px-1.5 py-0.5 text-center font-bold text-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => void audioEngine.playPageRange(rangeStart, rangeEnd)}
-                  className="rounded-lg bg-[#d9ae4e] px-2.5 py-0.5 font-bold text-[#0d2820]"
-                >
-                  تشغيل
-                </button>
-              </div>
-
-              {/* Repeat & Speed & Auto-follow */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1">
-                  <Repeat className="h-3.5 w-3.5 text-[#f6de9b]" />
-                  {REPEAT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => audioEngine.setRepeatCount(opt.value)}
-                      className={`rounded-lg px-2 py-1 font-bold ${
-                        snapshot.repeatCount === opt.value
-                          ? 'bg-[#d9ae4e] text-[#0d2820]'
-                          : 'bg-white/10 text-white hover:bg-white/20'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-1">
-                  {SPEED_OPTIONS.map((spd) => (
-                    <button
-                      key={spd}
-                      type="button"
-                      onClick={() => audioEngine.setPlaybackRate(spd)}
-                      className={`rounded-lg px-2 py-1 font-mono font-bold ${
-                        snapshot.playbackRate === spd
-                          ? 'bg-emerald-500 text-white'
-                          : 'bg-white/10 text-white hover:bg-white/20'
-                      }`}
-                    >
-                      {spd}×
-                    </button>
-                  ))}
-                </div>
-
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1">
-                  <input
-                    type="checkbox"
-                    checked={snapshot.autoFollowMushaf}
-                    onChange={(e) => audioEngine.setAutoFollowMushaf(e.target.checked)}
-                    className="accent-[#d9ae4e]"
-                  />
-                  <span>متابعة المصحف تلقائياً</span>
-                </label>
-              </div>
+            <div>
+              <h3 className="mb-2 text-sm font-medium">السرعة</h3>
+              <Segmented
+                label="سرعة التلاوة"
+                value={snapshot.playbackRate}
+                options={SPEED_OPTIONS}
+                onChange={(v) => audioEngine.setPlaybackRate(v)}
+              />
             </div>
+            <div>
+              <h3 className="mb-2 text-sm font-medium">مؤقت النوم</h3>
+              <Segmented
+                label="مؤقت النوم"
+                value={sleepChoice(snapshot)}
+                options={SLEEP_OPTIONS}
+                onChange={(v) => {
+                  if (v === 'off') audioEngine.setSleepTimer('off');
+                  else if (v === 'end') audioEngine.setSleepTimer('end_of_surah');
+                  else audioEngine.setSleepTimer('minutes', Number(v));
+                }}
+              />
+            </div>
+          </div>
 
-            {/* Smart Sleep Timer (#4) + Driving Mode (#6) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#f6de9b]">
-                  <Moon className="h-3.5 w-3.5" />
-                  <span>مؤقت النوم:</span>
-                </span>
-                {[
-                  { id: 'off', label: 'إيقاف', onClick: () => audioEngine.setSleepTimer('off') },
-                  { id: '15', label: '15 د', onClick: () => audioEngine.setSleepTimer('minutes', 15) },
-                  { id: '30', label: '30 د', onClick: () => audioEngine.setSleepTimer('minutes', 30) },
-                  { id: 'end', label: 'نهاية السورة', onClick: () => audioEngine.setSleepTimer('end_of_surah') },
-                ].map((opt) => {
-                  const active =
-                    (opt.id === 'off' && snapshot.sleepTimerMode === 'off') ||
-                    (opt.id === 'end' && snapshot.sleepTimerMode === 'end_of_surah') ||
-                    (opt.id === '15' &&
-                      snapshot.sleepTimerMode === 'minutes' &&
-                      snapshot.sleepTimerRemainingSec <= 15 * 60 &&
-                      snapshot.sleepTimerRemainingSec > 0) ||
-                    (opt.id === '30' &&
-                      snapshot.sleepTimerMode === 'minutes' &&
-                      snapshot.sleepTimerRemainingSec > 15 * 60);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={opt.onClick}
-                      className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
-                        active ? 'bg-[#d9ae4e] text-[#0d2820]' : 'bg-white/10 text-white hover:bg-white/20'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="card">
+            <SwitchRow
+              title="المصحف يتبع التلاوة"
+              hint="تنقلب الصفحات وحدها مع القارئ"
+              checked={snapshot.autoFollowMushaf}
+              onChange={(v) => audioEngine.setAutoFollowMushaf(v)}
+            />
+          </div>
 
+          <div>
+            <h3 className="mb-2 text-sm font-medium">ماذا تسمع؟</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                icon={<BookOpen className="size-4" />}
+                onClick={() => void audioEngine.playPage(currentMushafPage)}
+              >
+                صفحة {currentMushafPage}
+              </Button>
+              <Button
+                variant="outline"
+                icon={<ScrollText className="size-4" />}
+                onClick={() => void audioEngine.playSurah(snapshot.surahNumber, { mode: 'surah' })}
+              >
+                السورة كاملة
+              </Button>
+              <Button
+                variant="outline"
+                icon={<Radio className="size-4" />}
+                onClick={() => void audioEngine.playSurah(snapshot.surahNumber, { mode: 'continuous' })}
+              >
+                تلاوة متواصلة
+              </Button>
               {onOpenDrivingMode ? (
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  icon={<Car className="size-4" />}
                   onClick={() => {
-                    setExpanded(false);
+                    setOpen(false);
                     onOpenDrivingMode();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-[11px] font-bold text-[#f6de9b] hover:bg-white/25"
                 >
-                  <Car className="h-3.5 w-3.5" />
-                  <span>وضع القيادة والمشي</span>
-                </button>
+                  وضع القيادة
+                </Button>
               ) : null}
             </div>
+
+            <div className="card mt-2.5 p-4">
+              <div className="flex gap-2.5">
+                <NumberField label="من صفحة" value={rangeStart} min={1} max={TOTAL_PAGES} onChange={setRangeStart} />
+                <NumberField label="إلى صفحة" value={rangeEnd} min={1} max={TOTAL_PAGES} onChange={setRangeEnd} />
+              </div>
+              <Button
+                variant="tonal"
+                className="mt-3 w-full"
+                icon={<Play className="size-4 fill-current" />}
+                onClick={() =>
+                  void audioEngine.playPageRange(Math.min(rangeStart, rangeEnd), Math.max(rangeStart, rangeEnd))
+                }
+              >
+                شغّل المقطع
+              </Button>
+            </div>
           </div>
-        ) : null}
-      </div>
-    </div>
+        </div>
+      </Sheet>
+    </>
   );
 };

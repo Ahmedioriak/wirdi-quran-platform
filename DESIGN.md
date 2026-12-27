@@ -1,27 +1,47 @@
-# Wirdi (وِردي) — Flagship Design System Specification
+# نظام تصميم وِردي
 
-Crafted following **Impeccable Craft Floor**, **Anthropic Frontend Design**, **UI/UX Pro Max (RTL Full)**, **3-Layer Design Tokens**, and **Vercel Web Interface Guidelines**.
+## الفكرة
+الورد موزّع على أربعة أوقات في اليوم، فالشاشة الرئيسية هي **سماء اليوم**: تتغيّر ألوانها بين الفجر والنهار والعصر والليل، والشمس (أو القمر) في موضعها الفعلي الآن، ومحطات الورد الأربع على مسارها. هذه هي اللمسة الجريئة الوحيدة، وكل ما حولها هادئ. المصحف هو البطل في شاشته، والأدوات تتراجع.
 
-## 1. Aesthetic Direction & Modes
-- **Product Surface Mode:** **Operate + Read** (daily Quran listening/review companion + authentic 15-line Madani Mushaf reading experience).
-- **Visual World:** *Modern Madani Editorial* — restrained luxury inspired by King Fahd Complex manuscripts and flagship iOS reading tools. The Mushaf is the sacred hero; UI chrome recedes quietly.
-- **Three Native Reading Themes (Zero-Flash):**
-  - **النهاري (Alabaster Light):** `#F7F4EC` canvas, `#FFFFFF` elevated cards, `#0D2B22` deep emerald ink, `#B4862C` antique gold accent.
-  - **ورق دافئ (Warm Sepia):** `#EDE1C6` parchment canvas, `#F7EDD5` paper surface, `#291D0F` warm ink, `#9D7120` aged gold.
-  - **الليلي (Obsidian Emerald Night):** `#08110E` OLED-friendly dark canvas, `#101E19` card surface, `#EFE7D5` soft ivory Quran script, `#D9AE4E` warm nocturnal gold.
+## الألوان (`src/index.css`)
+المكوّنات لا تستعمل لوناً مباشراً، بل رموزاً دلالية (`bg-surface`، `text-ink`، `bg-primary`…) تتبدل قيمها مع المظهر.
 
-## 2. Three-Layer Token Architecture
-- **Primitive Layer:** Raw emerald, parchment, obsidian, and antique-gold color ramps + type/radius scales.
-- **Semantic Layer:** `--surface-canvas`, `--surface-card`, `--surface-subtle`, `--border-hairline`, `--text-primary`, `--text-secondary`, `--accent-emerald`, `--accent-gold`.
-- **Component Layer:** `.mushaf-page-frame`, `.wirdi-card`, `.wirdi-btn-primary`, `.wirdi-scrubber`, `.wirdi-skeleton-line`.
+| الرمز | نهاري | ورقي | ليلي | الاستعمال |
+|---|---|---|---|---|
+| `canvas` | `#f1f5f3` | `#ebdfc6` | `#0b1a19` | خلفية التطبيق |
+| `surface` | `#ffffff` | `#f8f0de` | `#132625` | البطاقات والقوائم |
+| `ink` / `ink-2` | `#10302a` / `#4a645d` | `#2c2113` / `#63512f` | `#e8f1ed` / `#9fb8b1` | النص الأساسي والثانوي |
+| `primary` | `#0c6652` | `#2c5f4b` | `#5fcaa9` | الأفعال والاختيار والمنجز |
+| `accent` | `#f0b440` | `#dc9c35` | `#f2bd55` | التشغيل و«الآن» فقط |
+| `ground` | `#0a4034` | `#234a3c` | `#0c352c` | أرض البطاقة الرئيسية والمشغّل |
+| `paper` | `#fffefa` | `#f8eed8` | `#101f1d` | صفحة المصحف |
 
-## 3. Typography
-- **UI Typeface:** `IBM Plex Sans Arabic` (400, 500, 600, 700) — engineered for crisp Arabic RTL legibility, balanced proportions, and `font-variant-numeric: tabular-nums` for clocks, timers, and page counters.
-- **Quranic Script:** King Fahd Complex **QCF V2** page-exact fonts (with `Amiri Quran` Unicode fallback).
+> فئة المظهر الورقي اسمها `theme-sepia` وليست `sepia`، لأن `sepia` فلتر في Tailwind يصبغ الصفحة كلها بالأصفر.
 
-## 4. Accessibility & Craft Floor Guarantees
-- WCAG AA contrast (≥4.5:1 body text, ≥3:1 large text/controls) across all 3 themes.
-- Minimum touch-friendly interactive ergonomics (`cursor-pointer`, clear `:focus-visible` gold ring).
-- Full `prefers-reduced-motion: reduce` support.
-- Skeleton 15-line Mushaf loading state (`CLS = 0`) instead of jarring spinners.
-- Zero vertical scroll & zero bottom/top line clipping on iPhone (`390×780`–`430×932`) via `ResizeObserver`.
+ألوان السماء في `src/components/DayArc.tsx`.
+
+## الخطوط (مضمّنة في التطبيق، تعمل دون إنترنت)
+- **Reem Kufi** (`font-kufi`): أسماء السور والعناوين الكبيرة فقط، من 20px فأكبر.
+- **Readex Pro**: كل نصوص الواجهة. أصغر مقاس 12px.
+- **خطوط مجمع الملك فهد QCF V2**: صفحات المصحف. **Amiri Quran**: النص العثماني البديل والبسملة.
+
+## التنقل
+- الجوال: شريط سفلي بخمسة أقسام (اليوم، المصحف، الخطة، المراجعة، المزيد)، وفوقه المشغّل المصغّر. الاثنان داخل تدفق الصفحة فلا يغطيان آخر سطر.
+- من 1024px: شريط جانبي، ومشغّل عريض فيه شريط التقدم.
+- الخيارات في نوافذ سفلية (`Sheet`) مبنية على `<dialog>`: حبس التركيز وزر Escape جاهزان من المتصفح.
+
+## المصحف
+- يُقاس عرض أعرض سطر بخط الصفحة نفسه، فيكبر النص إلى أقصى ما تسمح به الشاشة دون قص ولا مسافات مصطنعة.
+- خيارات الآية تطفو في النصف المقابل للآية المختارة، فلا يتحرك النص ولا تختفي الآية.
+- تُحمّل الصفحتان المجاورتان مسبقاً. الأسهم تقلب الصفحات على الحاسوب.
+
+## قواعد
+- مساحة اللمس 44px على الأقل، حتى إن كان الشكل أصغر.
+- التباين AA في المظاهر الثلاثة (فُحص بـ axe-core).
+- الحالة لا تعتمد على اللون وحده.
+- التشكيل يُحذف من أسماء السور في الواجهة عبر `plain()` و`surahName()`، ولا يُمسّ نص القرآن أبداً.
+- الحركة جواب على فعل المستخدم فقط، وتُلغى مع `prefers-reduced-motion`.
+- أزرار الصوت (تشغيل، سابق، تالٍ، شريط التقدم) من اليسار إلى اليمين، كما في مشغلات النظام.
+
+## المكوّنات المشتركة
+`src/components/ui.tsx`: ‏`Button`، `IconButton`، `Segmented`، `Switch`، `SwitchRow`، `NumberField`، `Section`، `Progress`، `Empty`، `Notice`، `Sheet`، `toast`.
