@@ -18,11 +18,18 @@ import { db, getKV, setKV, type UserSettingsRecord } from './db/wirdiDb';
 import { audioEngine, type AudioEngineSnapshot } from './services/audioEngine';
 import {
   DEFAULT_REMINDER_CONFIG,
-  getTodayKey,
-  isDailyReminderDue,
+  getDueTaskReminders,
+  markSlotsNotifiedToday,
+  normalizeReminderConfig,
+  playGentleReminderChime,
   sendLocalNotification,
   type ReminderConfig,
 } from './services/reminderService';
+import {
+  buildContinuousSchedule,
+  getAllPlanData,
+  type DailySlotTask,
+} from './services/continuousPlan';
 import {
   hydrateMemoryFromDb,
   readMemorySync,
@@ -80,7 +87,10 @@ export function App() {
   }));
   const [searchOpen, setSearchOpen] = useState(false);
   const [dueCount, setDueCount] = useState(0);
-  const [reminderBanner, setReminderBanner] = useState<string | null>(null);
+  const [reminderBanner, setReminderBanner] = useState<{
+    message: string;
+    task?: DailySlotTask;
+  } | null>(null);
   const [planRefreshSignal, setPlanRefreshSignal] = useState(0);
 
   const selectTab = useCallback((tab: MainTabId) => {
@@ -134,7 +144,11 @@ export function App() {
         );
       }
       if (savedSettings) {
-        setSettings({ ...DEFAULT_SETTINGS, ...savedSettings });
+        setSettings({
+          ...DEFAULT_SETTINGS,
+          ...savedSettings,
+          reminder: normalizeReminderConfig(savedSettings.reminder),
+        });
         if (savedSettings.themeMode === 'dark' || savedSettings.themeMode === 'light') {
           const localTheme = typeof window !== 'undefined' ? window.localStorage.getItem(LS_THEME_KEY) : null;
           if (!localTheme) {
@@ -156,18 +170,39 @@ export function App() {
   }, [audioSnap.autoFollowMushaf, audioSnap.isPlaying, audioSnap.pageNumber, currentPage, changePageWithMemory]);
 
   useEffect(() => {
+    let cancelled = false;
     const checkReminders = async () => {
-      const due = await db.srsCards.where('dueAt').belowOrEqual(Date.now()).count();
+      const [due, planData] = await Promise.all([
+        db.srsCards.where('dueAt').belowOrEqual(Date.now()).count(),
+        getAllPlanData(),
+      ]);
+      if (cancelled) return;
       setDueCount(due);
 
-      if (isDailyReminderDue(settings.reminder)) {
-        const msg = 'حان وقت وردك اليومي من كتاب الله — اضغط للتشغيل والاستكمال.';
-        setReminderBanner(msg);
-        sendLocalNotification('تذكير وِردي اليومي', msg);
-        const updatedReminder: ReminderConfig = {
-          ...settings.reminder,
-          lastNotifiedDate: getTodayKey(),
-        };
+      const normalized = normalizeReminderConfig(settings.reminder);
+      if (!normalized.enabled) return;
+
+      const schedule = buildContinuousSchedule({
+        plan: planData.plan,
+        cards: planData.cards,
+        logs: planData.logs,
+        liveSessionListenSec: 0,
+      });
+      const dueTasks = getDueTaskReminders(normalized, schedule.dailySlotTasks, new Date());
+      if (dueTasks.length > 0) {
+        const firstDue = dueTasks[0];
+        const title = `تنبيه وِردي — ${firstDue.task.slotLabelAr} (${firstDue.formattedTimeAr})`;
+        const body = `${firstDue.task.title} • ص ${firstDue.task.startPage}–${firstDue.task.endPage}`;
+        setReminderBanner({ message: `${firstDue.task.slotLabelAr}: ${firstDue.task.title}`, task: firstDue.task });
+        sendLocalNotification(title, body, `wirdi-slot-${firstDue.task.slotId}`);
+        if (normalized.soundEnabled) {
+          playGentleReminderChime();
+        }
+        const updatedReminder = markSlotsNotifiedToday(
+          normalized,
+          dueTasks.map((d) => d.task.slotId),
+          new Date(),
+        );
         const nextSettings = { ...settings, reminder: updatedReminder };
         setSettings(nextSettings);
         void setKV('settings', nextSettings);
@@ -175,8 +210,11 @@ export function App() {
     };
 
     void checkReminders();
-    const interval = setInterval(() => void checkReminders(), 60_000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => void checkReminders(), 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [settings]);
 
   useEffect(() => {
@@ -382,17 +420,33 @@ export function App() {
         </div>
       )}
 
-      {/* Optional Daily Reminder Banner (only on Home/Schedule/More, never pushing Mushaf down) */}
+      {/* Optional Per-Task Reminder Banner (only on Home/Schedule/More, never pushing Mushaf down) */}
       {!isMushafActive && reminderBanner ? (
-        <div className="mx-auto mt-3 max-w-3xl px-3">
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-950">
-            <div className="flex items-center gap-2">
-              <Bell className="h-4 w-4 text-amber-700" />
-              <span>{reminderBanner}</span>
+        <div className="mx-auto mt-2.5 max-w-3xl px-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-950 shadow-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <Bell className="h-4 w-4 shrink-0 text-amber-700" />
+              <span className="truncate">حان وقت المهمة — {reminderBanner.message}</span>
             </div>
-            <button type="button" onClick={() => setReminderBanner(null)} className="text-[11px] underline">
-              إخفاء
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              {reminderBanner.task ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const t = reminderBanner.task!;
+                    setReminderBanner(null);
+                    openMushafAt(t.startPage, t.listeningStyle === 'recall');
+                    void audioEngine.playHalfHizb(t.startHalfHizb, t.spanHalfHizbs);
+                  }}
+                  className="rounded-lg bg-[#0f2e25] px-2.5 py-1 text-[11px] font-bold text-[#f6de9b] hover:bg-[#194a3c]"
+                >
+                  تشغيل المهمة الآن
+                </button>
+              ) : null}
+              <button type="button" onClick={() => setReminderBanner(null)} className="text-[11px] underline">
+                إخفاء
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -410,6 +464,8 @@ export function App() {
           <HomeDashboard
             audioSnap={audioSnap}
             memory={memory}
+            reminder={settings.reminder}
+            onUpdateReminder={(next) => updateSettings((s) => ({ ...s, reminder: next }))}
             refreshSignal={planRefreshSignal}
             onPlanMutated={() => setPlanRefreshSignal((n) => n + 1)}
             onOpenFullSchedule={() => selectTab('schedule')}

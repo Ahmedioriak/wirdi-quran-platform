@@ -32,9 +32,16 @@ import {
   restoreFromPortableSyncCode,
 } from '../services/syncService';
 import {
+  createDefaultTaskSlotReminders,
+  downloadDailyTasksIcs,
+  formatTime12hAr,
+  normalizeReminderConfig,
+  playGentleReminderChime,
   requestNotificationPermission,
   sendLocalNotification,
+  SMART_DEFAULT_TASK_TIMES,
   supportsBrowserNotifications,
+  TASK_SLOT_ORDER,
   type ReminderConfig,
 } from '../services/reminderService';
 
@@ -361,51 +368,138 @@ export const SyncOfflinePanel: React.FC<SyncOfflinePanelProps> = ({
         ) : null}
       </div>
 
-      {/* 2. Daily Wird Reminder & Review Alerts (Features #7 & #15) */}
+      {/* 2. Smart Automatic Per-Task Reminders (Features #7 & #15) */}
       <div className="rounded-3xl border border-[#d9c59a] bg-white p-5 shadow-xs">
-        <h3 className="flex items-center gap-2 text-base font-extrabold text-[#0f2e25]">
-          <Bell className="h-5 w-5 text-[#b88a2d]" />
-          <span>التذكير اليومي بالورد وتنبيهات موعد المراجعة</span>
-        </h3>
-        <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-base font-extrabold text-[#0f2e25]">
+            <Bell className="h-5 w-5 text-[#b88a2d]" />
+            <span>التنبيهات التلقائية لكل مهمة يومية</span>
+          </h3>
+          <button
+            type="button"
+            onClick={() => {
+              const norm = normalizeReminderConfig(reminder);
+              onUpdateReminder({
+                ...norm,
+                enabled: true,
+                taskSlots: createDefaultTaskSlotReminders(),
+              });
+              setStatusMsg('تمت إعادة ضبط أوقات جميع المهام تلقائياً (5:30 ص، 10:00 ص، 1:30 م، 8:30 م).');
+            }}
+            className="rounded-xl bg-[#f2e8d0] px-3 py-1.5 text-xs font-bold text-[#0f2e25] hover:bg-[#e8d9b4]"
+          >
+            إعادة الأوقات التلقائية
+          </button>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {TASK_SLOT_ORDER.map((slotId) => {
+            const norm = normalizeReminderConfig(reminder);
+            const slotCfg = norm.taskSlots[slotId];
+            const preset = SMART_DEFAULT_TASK_TIMES[slotId];
+            return (
+              <div
+                key={slotId}
+                className="flex items-center justify-between gap-2 rounded-2xl border border-[#d9c59a]/70 bg-[#fdfaf2] px-3 py-2 text-xs"
+              >
+                <label className="flex min-w-0 cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={slotCfg.enabled}
+                    onChange={(e) =>
+                      onUpdateReminder({
+                        ...norm,
+                        taskSlots: {
+                          ...norm.taskSlots,
+                          [slotId]: { ...slotCfg, enabled: e.target.checked },
+                        },
+                      })
+                    }
+                    className="accent-[#0f2e25]"
+                  />
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-[#0f2e25]">{preset.labelAr}</div>
+                    <div className="truncate text-[10px] text-[#5c6d66]">
+                      {slotCfg.autoAssigned ? `تلقائي (${formatTime12hAr(slotCfg.time)})` : 'وقت مخصص'}
+                    </div>
+                  </div>
+                </label>
+                <input
+                  type="time"
+                  value={slotCfg.time}
+                  onChange={(e) =>
+                    onUpdateReminder({
+                      ...norm,
+                      taskSlots: {
+                        ...norm.taskSlots,
+                        [slotId]: {
+                          ...slotCfg,
+                          time: e.target.value,
+                          autoAssigned: e.target.value === preset.time,
+                        },
+                      },
+                    })
+                  }
+                  className="rounded-lg border border-[#d9c59a] bg-white px-2 py-1 font-mono text-xs font-bold text-[#0f2e25]"
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2.5 text-xs">
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#d9c59a] bg-[#fdfaf2] px-3 py-2 font-bold text-[#0f2e25]">
             <input
               type="checkbox"
-              checked={reminder.enabled}
-              onChange={(e) => onUpdateReminder({ ...reminder, enabled: e.target.checked })}
+              checked={normalizeReminderConfig(reminder).enabled}
+              onChange={(e) => onUpdateReminder({ ...normalizeReminderConfig(reminder), enabled: e.target.checked })}
               className="accent-[#0f2e25]"
             />
-            <span>تفعيل التذكير اليومي</span>
-          </label>
-          <label className="flex items-center gap-2 rounded-xl border border-[#d9c59a] bg-[#fdfaf2] px-3 py-1.5 font-bold text-[#0f2e25]">
-            <span>وقت الورد اليومي:</span>
-            <input
-              type="time"
-              value={reminder.dailyTime}
-              onChange={(e) => onUpdateReminder({ ...reminder, dailyTime: e.target.value })}
-              className="bg-transparent font-mono"
-            />
+            <span>تفعيل التنبيهات</span>
           </label>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#d9c59a] bg-[#fdfaf2] px-3 py-2 font-bold text-[#0f2e25]">
             <input
               type="checkbox"
-              checked={reminder.dueReviewAlertEnabled}
-              onChange={(e) => onUpdateReminder({ ...reminder, dueReviewAlertEnabled: e.target.checked })}
+              checked={normalizeReminderConfig(reminder).soundEnabled}
+              onChange={(e) =>
+                onUpdateReminder({ ...normalizeReminderConfig(reminder), soundEnabled: e.target.checked })
+              }
               className="accent-[#0f2e25]"
             />
-            <span>تنبيه عند حلول موعد مراجعة</span>
+            <span>نغمة تنبيه هادئة</span>
           </label>
           <button
             type="button"
             onClick={() => void handleEnableNotifications()}
             className="rounded-xl bg-[#0f2e25] px-3.5 py-2 font-bold text-[#f6de9b] hover:bg-[#19473a]"
           >
-            {notifPermission === 'granted' ? 'إشعارات المتصفح مفعّلة ✓' : 'تفعيل إشعارات المتصفح'}
+            {notifPermission === 'granted' ? 'إشعارات المتصفح مفعّلة ✓' : 'تفعيل إشعارات النظام'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playGentleReminderChime();
+              sendLocalNotification('تجربة تنبيه وِردي', 'هكذا يصلك تنبيه كل مهمة تلقائياً في وقتها المناسب.');
+              setStatusMsg('تم إرسال تنبيه تجريبي بنجاح ✓');
+            }}
+            className="rounded-xl border border-[#0f2e25]/30 bg-white px-3 py-2 font-bold text-[#0f2e25] hover:bg-[#f2e8d0]"
+          >
+            تجربة التنبيه
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              downloadDailyTasksIcs(normalizeReminderConfig(reminder));
+              setStatusMsg('تم تنزيل ملف تقويم التنبيهات (.ics) — افتحه لإضافة تنبيهات يومية أصلية في تقويم الهاتف.');
+            }}
+            className="rounded-xl bg-[#b88a2d] px-3.5 py-2 font-bold text-white hover:bg-[#a07621]"
+          >
+            تصدير لتقويم الهاتف (.ics)
           </button>
         </div>
         <p className="mt-2 text-[11px] text-[#5c6d66]">
-          ملاحظة شفافة: تعمل التنبيهات محلياً عند فتح التطبيق أو تثبيته على الشاشة الرئيسية كـ PWA؛ أما إشعارات الدفع
-          عن بُعد أثناء إغلاق المتصفح تماماً على iOS فتتطلب خادم Web Push خارجياً (VAPID).
+          تعمل التنبيهات والنغمة الهادئة تلقائياً عند فتح التطبيق أو تثبيته كـ PWA؛ وللحصول على تنبيهات أصلية على
+          شاشة القفل في iPhone/Android حتى عند إغلاق التطبيق تماماً، استخدم زر «تصدير لتقويم الهاتف (.ics)».
         </p>
       </div>
 

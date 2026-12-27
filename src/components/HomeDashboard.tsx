@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
+  BellOff,
   BookOpen,
   BookmarkCheck,
   Briefcase,
+  CalendarPlus,
   Check,
   Clock,
   EyeOff,
@@ -33,10 +36,24 @@ import {
 } from '../services/continuousPlan';
 import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
 import { formatMemorySummaryAr, type WirdiMemoryState } from '../services/memoryService';
+import {
+  downloadDailyTasksIcs,
+  formatTime12hAr,
+  getNextUpcomingTaskReminder,
+  normalizeReminderConfig,
+  playGentleReminderChime,
+  requestNotificationPermission,
+  sendLocalNotification,
+  SMART_DEFAULT_TASK_TIMES,
+  supportsBrowserNotifications,
+  type ReminderConfig,
+} from '../services/reminderService';
 
 interface HomeDashboardProps {
   audioSnap: AudioEngineSnapshot;
   memory: WirdiMemoryState;
+  reminder: ReminderConfig;
+  onUpdateReminder: (next: ReminderConfig) => void;
   onOpenMushafPage: (page: number, enableRecitationMode?: boolean) => void;
   onResumeFromMemory: () => void;
   onRestartFromBeginning: () => void;
@@ -69,6 +86,8 @@ function getSlotIcon(slotId: DailySlotId) {
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   audioSnap,
   memory,
+  reminder,
+  onUpdateReminder,
   onOpenMushafPage,
   onResumeFromMemory,
   onRestartFromBeginning,
@@ -82,6 +101,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [restartDoneNotice, setRestartDoneNotice] = useState(false);
+  const [editingReminderSlot, setEditingReminderSlot] = useState<DailySlotId | null>(null);
+  const [reminderFeedback, setReminderFeedback] = useState<string | null>(null);
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    supportsBrowserNotifications() ? Notification.permission : 'unsupported',
+  );
+
+  const normalizedReminder = useMemo(() => normalizeReminderConfig(reminder), [reminder]);
 
   const reload = async () => {
     const data = await getAllPlanData();
@@ -104,6 +130,55 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       }),
     [plan, cards, logs, audioSnap.listeningSecondsThisSession],
   );
+
+  const nextReminder = useMemo(
+    () => getNextUpcomingTaskReminder(normalizedReminder, schedule.dailySlotTasks),
+    [normalizedReminder, schedule.dailySlotTasks],
+  );
+
+  const flashReminderMsg = (msg: string) => {
+    setReminderFeedback(msg);
+    setTimeout(() => setReminderFeedback(null), 3500);
+  };
+
+  const handleToggleAllTaskReminders = async () => {
+    const nextEnabled = !normalizedReminder.enabled;
+    if (nextEnabled) {
+      const perm = await requestNotificationPermission();
+      setNotifPermission(perm);
+      onUpdateReminder({ ...normalizedReminder, enabled: true });
+      if (normalizedReminder.soundEnabled) playGentleReminderChime();
+      if (perm === 'granted') {
+        sendLocalNotification(
+          'تم تفعيل تنبيهات مهام وِردي التلقائية',
+          'بعد الفجر 5:30 ص • أثناء العمل 10:00 ص • بعد الظهر 1:30 م • المساء 8:30 م',
+          'wirdi-enabled',
+        );
+        flashReminderMsg('تم تفعيل التنبيهات التلقائية لجميع المهام الأربعة ✓');
+      } else {
+        flashReminderMsg('التنبيهات مفعّلة داخل التطبيق ✓ (أو أضفها لتقويم الهاتف لتنبيهات القفل)');
+      }
+    } else {
+      onUpdateReminder({ ...normalizedReminder, enabled: false });
+      setEditingReminderSlot(null);
+      flashReminderMsg('تم إيقاف تنبيهات المهام مؤقتاً.');
+    }
+  };
+
+  const handleUpdateSlotReminder = (
+    slotId: DailySlotId,
+    patch: Partial<{ enabled: boolean; time: string; autoAssigned: boolean }>,
+  ) => {
+    const currentSlot = normalizedReminder.taskSlots[slotId];
+    onUpdateReminder({
+      ...normalizedReminder,
+      enabled: true,
+      taskSlots: {
+        ...normalizedReminder.taskSlots,
+        [slotId]: { ...currentSlot, ...patch },
+      },
+    });
+  };
 
   const handlePlayToday = async () => {
     if (audioSnap.isPlaying) {
@@ -326,12 +401,36 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         ) : null}
       </div>
 
-      {/* 2. Ultra-Clean Daily Checklist (Compact 1-line rows) */}
+      {/* 2. Ultra-Clean Daily Checklist (Compact 1-line rows + Automatic Per-Task Reminders) */}
       <div className="rounded-3xl border border-[#d9c59a] bg-white p-3.5 shadow-xs sm:p-4">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-extrabold text-[#0f2e25]">
-            مهام اليوم ({schedule.dailyCompletedCount}/{schedule.dailySlotTasks.length})
-          </h3>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-extrabold text-[#0f2e25]">
+              مهام اليوم ({schedule.dailyCompletedCount}/{schedule.dailySlotTasks.length})
+            </h3>
+            <button
+              type="button"
+              onClick={() => void handleToggleAllTaskReminders()}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+                normalizedReminder.enabled
+                  ? 'bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600/25 hover:bg-emerald-100'
+                  : 'bg-[#f8f3e6] text-[#5c6d66] ring-1 ring-[#d9c59a] hover:text-[#0f2e25]'
+              }`}
+              title="تفعيل أو إيقاف التنبيه التلقائي لكل مهمة في وقتها المناسب"
+            >
+              {normalizedReminder.enabled ? (
+                <>
+                  <Bell className="h-3 w-3 text-emerald-700" />
+                  <span>تنبيهات تلقائية ✓</span>
+                </>
+              ) : (
+                <>
+                  <BellOff className="h-3 w-3" />
+                  <span>تفعيل التنبيهات</span>
+                </>
+              )}
+            </button>
+          </div>
           <div className="flex items-center gap-2 text-[11px] font-bold">
             {schedule.dayIndex > 0 ? (
               <button
@@ -352,54 +451,172 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </div>
 
-        <div className="divide-y divide-[#f2ead8]">
-          {schedule.dailySlotTasks.map((task) => (
-            <div key={task.id} className="flex items-center justify-between gap-2.5 py-2.5 first:pt-0 last:pb-0">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={task.completed || busyId === task.id}
-                  onClick={() => void handleToggleSlotDone(task)}
-                  aria-label={`إنجاز ${task.title}`}
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition ${
-                    task.completed
-                      ? 'border-emerald-600 bg-emerald-600 text-white'
-                      : 'border-[#c8a863] bg-[#fdfaf2] text-transparent hover:border-[#0f2e25]'
-                  }`}
-                >
-                  <Check className="h-3.5 w-3.5 stroke-[3]" />
-                </button>
+        {/* Smart Automatic Reminder Status Strip */}
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#d9c59a]/70 bg-[#fdfaf2] px-3 py-1.5 text-[11px]">
+          <div className="flex min-w-0 items-center gap-1.5 text-[#2a3b34]">
+            <Bell className="h-3.5 w-3.5 shrink-0 text-[#b88a2d]" />
+            {normalizedReminder.enabled && nextReminder ? (
+              <span className="truncate">
+                <strong>التنبيه القادم:</strong> {nextReminder.slotLabelAr} ({nextReminder.formattedTimeAr}) •{' '}
+                <span className="font-extrabold text-[#7a560f]">{nextReminder.countdownAr}</span>
+              </span>
+            ) : (
+              <span>اضغط على أي ساعة بجانب المهمة لتعديل وقت التنبيه أو فعّل التنبيهات التلقائية.</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              downloadDailyTasksIcs(normalizedReminder);
+              flashReminderMsg('تم تنزيل ملف تنبيهات التقويم (.ics) — افتحه لإضافة تنبيهات يومية على قفل شاشة الهاتف ✓');
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0f2e25] px-2 py-1 text-[10px] font-bold text-[#f6de9b] hover:bg-[#194a3c]"
+            title="تصدير تنبيهات المهام لتقويم iPhone وAndroid لتعمل حتى عند إغلاق التطبيق"
+          >
+            <CalendarPlus className="h-3 w-3" />
+            <span>أضف لتقويم الهاتف</span>
+          </button>
+        </div>
 
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    {getSlotIcon(task.slotId)}
-                    <span className="text-xs font-extrabold text-[#0f2e25]">{task.slotLabelAr}:</span>
-                    <span
-                      className={`truncate text-xs ${
-                        task.completed ? 'text-[#7c8c85] line-through' : 'font-semibold text-[#23332d]'
+        {reminderFeedback ? (
+          <div className="mb-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-900">
+            {reminderFeedback}
+            {notifPermission === 'denied' ? ' (فعّل إذن الإشعارات من إعدادات المتصفح إذا رغبت بإشعارات النظام)' : ''}
+          </div>
+        ) : null}
+
+        <div className="divide-y divide-[#f2ead8]">
+          {schedule.dailySlotTasks.map((task) => {
+            const slotRem = normalizedReminder.taskSlots[task.slotId];
+            const preset = SMART_DEFAULT_TASK_TIMES[task.slotId];
+            const isSlotActive = normalizedReminder.enabled && slotRem.enabled;
+            const isEditing = editingReminderSlot === task.slotId;
+            const isNextDue = nextReminder?.slotId === task.slotId && !nextReminder.isTomorrow;
+
+            return (
+              <div key={task.id} className="py-2.5 first:pt-0 last:pb-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={task.completed || busyId === task.id}
+                      onClick={() => void handleToggleSlotDone(task)}
+                      aria-label={`إنجاز ${task.title}`}
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition ${
+                        task.completed
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-[#c8a863] bg-[#fdfaf2] text-transparent hover:border-[#0f2e25]'
                       }`}
                     >
-                      {task.title}
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </button>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {getSlotIcon(task.slotId)}
+                        <span className="text-xs font-extrabold text-[#0f2e25]">{task.slotLabelAr}:</span>
+                        <span
+                          className={`truncate text-xs ${
+                            task.completed ? 'text-[#7c8c85] line-through' : 'font-semibold text-[#23332d]'
+                          }`}
+                        >
+                          {task.title}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {/* Per-Task Automatic Reminder Time Pill */}
+                    <button
+                      type="button"
+                      onClick={() => setEditingReminderSlot(isEditing ? null : task.slotId)}
+                      title={`وقت تنبيه ${task.slotLabelAr}: ${formatTime12hAr(slotRem.time)} (${slotRem.autoAssigned ? 'تلقائي' : 'مخصص'}) — اضغط للتعديل`}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                        isSlotActive
+                          ? isNextDue
+                            ? 'bg-amber-100 text-amber-950 ring-1 ring-amber-400/70'
+                            : 'bg-[#f8f3e6] text-[#0f2e25] ring-1 ring-[#d9c59a]/70 hover:bg-[#f2e8d0]'
+                          : 'bg-[#f6f1e6] text-[#7c8c85] line-through'
+                      }`}
+                    >
+                      {isSlotActive ? (
+                        <Bell className="h-3 w-3 text-[#b88a2d]" />
+                      ) : (
+                        <BellOff className="h-3 w-3" />
+                      )}
+                      <span>{formatTime12hAr(slotRem.time)}</span>
+                    </button>
+
+                    <span className="hidden text-[11px] font-bold text-[#7a560f] sm:inline">
+                      {formatShortArabicTime(task.estimatedMin)}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => void handlePlaySlot(task)}
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0f2e25] text-[#f6de9b] transition hover:bg-[#194a3c]"
+                      title="تشغيل"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    </button>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="text-[11px] font-bold text-[#7a560f]">
-                  {formatShortArabicTime(task.estimatedMin)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handlePlaySlot(task)}
-                  className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0f2e25] text-[#f6de9b] transition hover:bg-[#194a3c]"
-                  title="تشغيل"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                </button>
+                {/* Inline Compact Per-Task Reminder Customizer */}
+                {isEditing ? (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#d9c59a] bg-[#fdfaf2] px-2.5 py-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 font-bold text-[#0f2e25]">
+                        <input
+                          type="checkbox"
+                          checked={slotRem.enabled}
+                          onChange={(e) => handleUpdateSlotReminder(task.slotId, { enabled: e.target.checked })}
+                          className="accent-[#0f2e25]"
+                        />
+                        <span>تنبيه {task.slotLabelAr}</span>
+                      </label>
+                      <input
+                        type="time"
+                        value={slotRem.time}
+                        onChange={(e) =>
+                          handleUpdateSlotReminder(task.slotId, {
+                            time: e.target.value,
+                            autoAssigned: e.target.value === preset.time,
+                          })
+                        }
+                        aria-label={`وقت تنبيه ${task.slotLabelAr}`}
+                        className="rounded-lg border border-[#d9c59a] bg-white px-2 py-0.5 font-mono text-xs font-bold text-[#0f2e25]"
+                      />
+                      {!slotRem.autoAssigned ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateSlotReminder(task.slotId, {
+                              time: preset.time,
+                              autoAssigned: true,
+                              enabled: true,
+                            })
+                          }
+                          className="rounded-lg bg-[#f2e8d0] px-2 py-0.5 font-bold text-[#0f2e25] hover:bg-[#e8d9b4]"
+                        >
+                          تلقائي ({formatTime12hAr(preset.time)})
+                        </button>
+                      ) : (
+                        <span className="text-[10px] text-[#5c6d66]">وقت مقترح تلقائياً: {preset.reasonAr}</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingReminderSlot(null)}
+                      className="rounded-lg bg-[#0f2e25] px-2.5 py-0.5 font-bold text-[#f6de9b]"
+                    >
+                      تم
+                    </button>
+                  </div>
+                ) : null}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Clean 1-line Weekly & Monthly Overview Strip */}

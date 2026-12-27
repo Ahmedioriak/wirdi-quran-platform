@@ -31,6 +31,15 @@ import {
   getSegmentForDayIndex,
   HALF_HIZB_REPEAT_SCHEDULE,
 } from '../src/services/continuousPlan';
+import {
+  buildDailyTasksIcsCalendar,
+  DEFAULT_REMINDER_CONFIG,
+  formatTime12hAr,
+  getDueTaskReminders,
+  getNextUpcomingTaskReminder,
+  markSlotsNotifiedToday,
+  SMART_DEFAULT_TASK_TIMES,
+} from '../src/services/reminderService';
 import type { MushafPageRecord } from '../src/db/wirdiDb';
 
 describe('Reciters Catalog & Smart Audio URLs', () => {
@@ -229,5 +238,51 @@ describe('Continuous 7-Listen Plan with 4 Selectable Daily Units (نصف حزب 
     expect(getSegmentForDayIndex(40, 3, 1).khatmaCycle).toBe(2);
     // 0.5 Hizb per day (1 half-hizb): Day 120 -> Khatma #2
     expect(getSegmentForDayIndex(120, 1, 1).khatmaCycle).toBe(2);
+  });
+});
+
+describe('Automatic Per-Task Smart Reminders & Calendar Export', () => {
+  it('assigns optimal automatic times to all 4 daily slots and triggers due uncompleted tasks once', () => {
+    expect(SMART_DEFAULT_TASK_TIMES.after_fajr.time).toBe('05:30');
+    expect(SMART_DEFAULT_TASK_TIMES.during_work.time).toBe('10:00');
+    expect(SMART_DEFAULT_TASK_TIMES.after_dhuhr.time).toBe('13:30');
+    expect(SMART_DEFAULT_TASK_TIMES.evening.time).toBe('20:30');
+    expect(formatTime12hAr('05:30')).toBe('5:30 ص');
+    expect(formatTime12hAr('13:30')).toBe('1:30 م');
+    expect(formatTime12hAr('20:30')).toBe('8:30 م');
+
+    const nowAtDhuhr = new Date(2026, 11, 27, 13, 35, 0);
+    const plan = createDefaultContinuousPlan(nowAtDhuhr);
+    const sched = buildContinuousSchedule({
+      plan,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      now: nowAtDhuhr,
+    });
+
+    // At 13:35, after_dhuhr (13:30) is due within grace window, while after_fajr (05:30) is outside grace window
+    const due = getDueTaskReminders(DEFAULT_REMINDER_CONFIG, sched.dailySlotTasks, nowAtDhuhr);
+    expect(due.map((d) => d.task.slotId)).toEqual(['after_dhuhr']);
+
+    // Once marked notified today, it does NOT double-fire
+    const updatedCfg = markSlotsNotifiedToday(DEFAULT_REMINDER_CONFIG, ['after_dhuhr'], nowAtDhuhr);
+    expect(getDueTaskReminders(updatedCfg, sched.dailySlotTasks, nowAtDhuhr)).toHaveLength(0);
+
+    // At 16:50, next upcoming reminder is evening (20:30)
+    const afternoon = new Date(2026, 11, 27, 16, 50, 0);
+    const next = getNextUpcomingTaskReminder(DEFAULT_REMINDER_CONFIG, sched.dailySlotTasks, afternoon);
+    expect(next?.slotId).toBe('evening');
+    expect(next?.formattedTimeAr).toBe('8:30 م');
+    expect(next?.isTomorrow).toBe(false);
+
+    // ICS export includes valid VCALENDAR with all 4 daily VEVENTs + Friday Al-Kahf VALARM
+    const ics = buildDailyTasksIcsCalendar(DEFAULT_REMINDER_CONFIG, afternoon);
+    expect(ics).toContain('BEGIN:VCALENDAR');
+    expect(ics).toContain('UID:wirdi-daily-after_fajr@wirdi.app');
+    expect(ics).toContain('UID:wirdi-daily-evening@wirdi.app');
+    expect(ics).toContain('UID:wirdi-weekly-kahf@wirdi.app');
+    expect(ics).toContain('BEGIN:VALARM');
+    expect(ics).toContain('END:VCALENDAR');
   });
 });
