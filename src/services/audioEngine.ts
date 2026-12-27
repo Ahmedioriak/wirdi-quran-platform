@@ -75,6 +75,9 @@ export interface AudioEngineSnapshot {
   isFromOfflineCache: boolean;
   localLibraryReady: boolean;
   listeningSecondsThisSession: number;
+  sleepTimerMode: 'off' | 'minutes' | 'end_of_surah';
+  sleepTimerEndAt: number | null;
+  sleepTimerRemainingSec: number;
 }
 
 type Listener = (snapshot: AudioEngineSnapshot) => void;
@@ -94,6 +97,7 @@ class SmartQuranAudioEngine {
   private lastTickAt = 0;
   private triedFallbackUrl = false;
   private resumeSeekTargetSec: number | null = null;
+  private sleepIntervalId: ReturnType<typeof setInterval> | null = null;
   private state: AudioEngineSnapshot;
 
   constructor() {
@@ -123,6 +127,9 @@ class SmartQuranAudioEngine {
       isFromOfflineCache: false,
       localLibraryReady: false,
       listeningSecondsThisSession: 0,
+      sleepTimerMode: 'off',
+      sleepTimerEndAt: null,
+      sleepTimerRemainingSec: 0,
     };
 
     if (typeof window !== 'undefined') {
@@ -838,6 +845,77 @@ class SmartQuranAudioEngine {
     this.persistState(true);
   }
 
+  /**
+   * Smart Sleep Timer (#4): stops playback after N minutes (with 10s smooth volume fade-out)
+   * or cleanly at the end of the current Surah/segment.
+   */
+  public setSleepTimer(mode: 'off' | 'minutes' | 'end_of_surah', minutes = 0): void {
+    if (this.sleepIntervalId) {
+      clearInterval(this.sleepIntervalId);
+      this.sleepIntervalId = null;
+    }
+    if (this.audio) {
+      this.audio.volume = 1;
+    }
+
+    if (mode === 'off' || (mode === 'minutes' && minutes <= 0)) {
+      this.state = {
+        ...this.state,
+        sleepTimerMode: 'off',
+        sleepTimerEndAt: null,
+        sleepTimerRemainingSec: 0,
+      };
+      this.emit();
+      return;
+    }
+
+    if (mode === 'end_of_surah') {
+      this.state = {
+        ...this.state,
+        sleepTimerMode: 'end_of_surah',
+        sleepTimerEndAt: null,
+        sleepTimerRemainingSec: 0,
+      };
+      this.emit();
+      return;
+    }
+
+    const endAt = Date.now() + minutes * 60_000;
+    this.state = {
+      ...this.state,
+      sleepTimerMode: 'minutes',
+      sleepTimerEndAt: endAt,
+      sleepTimerRemainingSec: minutes * 60,
+    };
+    this.emit();
+
+    this.sleepIntervalId = setInterval(() => {
+      const remMs = endAt - Date.now();
+      const remSec = Math.max(0, Math.ceil(remMs / 1000));
+      if (remSec <= 10 && remSec > 0 && this.audio) {
+        this.audio.volume = Math.max(0.05, remSec / 10);
+      }
+      if (remMs <= 0) {
+        if (this.sleepIntervalId) {
+          clearInterval(this.sleepIntervalId);
+          this.sleepIntervalId = null;
+        }
+        this.pause();
+        if (this.audio) this.audio.volume = 1;
+        this.state = {
+          ...this.state,
+          sleepTimerMode: 'off',
+          sleepTimerEndAt: null,
+          sleepTimerRemainingSec: 0,
+        };
+        this.emit();
+        return;
+      }
+      this.state = { ...this.state, sleepTimerRemainingSec: remSec };
+      this.emit();
+    }, 1000);
+  }
+
   // ---- HTMLAudioElement Event Handlers ----
 
   private handleLoadedMetadata = () => {
@@ -931,6 +1009,22 @@ class SmartQuranAudioEngine {
   }
 
   private handleEnded = async () => {
+    if (this.state.sleepTimerMode === 'end_of_surah') {
+      this.audio?.pause();
+      this.state = {
+        ...this.state,
+        isPlaying: false,
+        status: 'paused',
+        sleepTimerMode: 'off',
+        sleepTimerEndAt: null,
+        sleepTimerRemainingSec: 0,
+      };
+      this.emit();
+      this.updateMediaSession();
+      this.persistState(true);
+      return;
+    }
+
     if (this.localSegmentQueue.length > 0) {
       if (!this.advancingSegment) {
         this.advancingSegment = true;

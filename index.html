@@ -31,6 +31,10 @@
             document.documentElement.classList.add('dark');
             var m = document.querySelector('meta[name="theme-color"]');
             if (m) m.setAttribute('content', '#071410');
+          } else if (t === 'sepia') {
+            document.documentElement.classList.add('sepia');
+            var m2 = document.querySelector('meta[name="theme-color"]');
+            if (m2) m2.setAttribute('content', '#2b1e10');
           }
         } catch (e) {}
       })();

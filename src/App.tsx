@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   BookOpen,
+  BookOpenText,
   CalendarDays,
   HardDriveDownload,
   Headphones,
@@ -45,16 +46,21 @@ import { RecitersPanel } from './components/RecitersPanel';
 import { VerifierPanel } from './components/VerifierPanel';
 import { SyncOfflinePanel } from './components/SyncOfflinePanel';
 import { SearchModal } from './components/SearchModal';
+import { DrivingModeModal } from './components/DrivingModeModal';
+import { wakeLockManager } from './services/wakeLockService';
 
 type MainTabId = 'home' | 'mushaf' | 'schedule' | 'more';
 type MoreSubTabId = 'reciters' | 'srs' | 'offline' | 'verifier';
+type ThemeMode = 'light' | 'sepia' | 'dark';
 
 const LS_THEME_KEY = 'wirdi_theme_v1';
 
-function readThemeSync(): 'light' | 'dark' {
+function readThemeSync(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   try {
-    return window.localStorage.getItem(LS_THEME_KEY) === 'dark' ? 'dark' : 'light';
+    const raw = window.localStorage.getItem(LS_THEME_KEY);
+    if (raw === 'dark' || raw === 'sepia' || raw === 'light') return raw;
+    return 'light';
   } catch {
     return 'light';
   }
@@ -80,12 +86,13 @@ export function App() {
   const [moreTab, setMoreTab] = useState<MoreSubTabId>('reciters');
   const [currentPage, setCurrentPage] = useState<number>(initialMemory.lastPage || 2);
   const [audioSnap, setAudioSnap] = useState<AudioEngineSnapshot>(() => audioEngine.getSnapshot());
-  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => readThemeSync());
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readThemeSync());
   const [settings, setSettings] = useState<UserSettingsRecord>(() => ({
     ...DEFAULT_SETTINGS,
     themeMode: readThemeSync(),
   }));
   const [searchOpen, setSearchOpen] = useState(false);
+  const [drivingModeOpen, setDrivingModeOpen] = useState(false);
   const [dueCount, setDueCount] = useState(0);
   const [reminderBanner, setReminderBanner] = useState<{
     message: string;
@@ -149,7 +156,11 @@ export function App() {
           ...savedSettings,
           reminder: normalizeReminderConfig(savedSettings.reminder),
         });
-        if (savedSettings.themeMode === 'dark' || savedSettings.themeMode === 'light') {
+        if (
+          savedSettings.themeMode === 'dark' ||
+          savedSettings.themeMode === 'sepia' ||
+          savedSettings.themeMode === 'light'
+        ) {
           const localTheme = typeof window !== 'undefined' ? window.localStorage.getItem(LS_THEME_KEY) : null;
           if (!localTheme) {
             setThemeMode(savedSettings.themeMode);
@@ -219,10 +230,12 @@ export function App() {
 
   useEffect(() => {
     const isDark = themeMode === 'dark';
+    const isSepia = themeMode === 'sepia';
     document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.classList.toggle('sepia', isSepia);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? '#071410' : '#0f2e25');
+      metaTheme.setAttribute('content', isDark ? '#071410' : isSepia ? '#2b1e10' : '#0f2e25');
     }
     try {
       window.localStorage.setItem(LS_THEME_KEY, themeMode);
@@ -231,7 +244,7 @@ export function App() {
 
   const toggleThemeMode = useCallback(() => {
     setThemeMode((prev) => {
-      const next: 'light' | 'dark' = prev === 'dark' ? 'light' : 'dark';
+      const next: ThemeMode = prev === 'light' ? 'sepia' : prev === 'sepia' ? 'dark' : 'light';
       setSettings((s) => {
         const updated: UserSettingsRecord = { ...s, themeMode: next };
         void setKV('settings', updated);
@@ -240,6 +253,9 @@ export function App() {
       return next;
     });
   }, []);
+
+  const themeLabelAr = themeMode === 'light' ? 'نهاري' : themeMode === 'sepia' ? 'ورق دافئ' : 'ليلي';
+  const nextThemeLabelAr = themeMode === 'light' ? 'ورق دافئ' : themeMode === 'sepia' ? 'ليلي' : 'نهاري';
 
   const updateSettings = useCallback((updater: (prev: UserSettingsRecord) => UserSettingsRecord) => {
     setSettings((prev) => {
@@ -295,6 +311,15 @@ export function App() {
   );
 
   const isMushafActive = settings.focusMode || mainTab === 'mushaf';
+
+  // Automatic Screen Wake Lock (#3): keeps screen awake while reading Mushaf, driving mode, or playing audio
+  useEffect(() => {
+    const shouldKeepAwake = isMushafActive || drivingModeOpen || audioSnap.isPlaying;
+    void wakeLockManager.setActive(shouldKeepAwake);
+    return () => {
+      void wakeLockManager.setActive(false);
+    };
+  }, [isMushafActive, drivingModeOpen, audioSnap.isPlaying]);
 
   const navTabs: Array<{ id: MainTabId; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'home', label: 'الرئيسية', icon: <Home className="h-4 w-4" /> },
@@ -352,12 +377,18 @@ export function App() {
                 <button
                   type="button"
                   onClick={toggleThemeMode}
-                  aria-label={themeMode === 'dark' ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
-                  title={themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+                  aria-label={`الوضع الحالي: ${themeLabelAr} — اضغط للتبديل إلى ${nextThemeLabelAr}`}
+                  title={`تبديل المظهر (التالي: ${nextThemeLabelAr})`}
                   className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#f6de9b] transition hover:bg-white/20"
                 >
-                  {themeMode === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                  <span>{themeMode === 'dark' ? 'نهاري' : 'ليلي'}</span>
+                  {themeMode === 'dark' ? (
+                    <Moon className="h-4 w-4" />
+                  ) : themeMode === 'sepia' ? (
+                    <BookOpenText className="h-4 w-4" />
+                  ) : (
+                    <Sun className="h-4 w-4" />
+                  )}
+                  <span>{themeLabelAr}</span>
                 </button>
 
                 <button
@@ -411,11 +442,17 @@ export function App() {
           <button
             type="button"
             onClick={toggleThemeMode}
-            aria-label={themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+            aria-label={`الوضع الحالي: ${themeLabelAr} — اضغط للتبديل إلى ${nextThemeLabelAr}`}
             className="inline-flex items-center gap-1 rounded-full border border-[#c8a863] bg-[#0f2e25]/90 px-3 py-1 text-xs font-bold text-[#f6de9b] shadow-lg backdrop-blur-xs"
           >
-            {themeMode === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            <span>{themeMode === 'dark' ? 'نهاري' : 'ليلي'}</span>
+            {themeMode === 'dark' ? (
+              <Moon className="h-3.5 w-3.5" />
+            ) : themeMode === 'sepia' ? (
+              <BookOpenText className="h-3.5 w-3.5" />
+            ) : (
+              <Sun className="h-3.5 w-3.5" />
+            )}
+            <span>{themeLabelAr}</span>
           </button>
         </div>
       )}
@@ -471,6 +508,7 @@ export function App() {
             onOpenFullSchedule={() => selectTab('schedule')}
             onResumeFromMemory={handleResumeFromMemory}
             onRestartFromBeginning={handleRestartFromBeginning}
+            onOpenDrivingMode={() => setDrivingModeOpen(true)}
             onOpenMushafPage={openMushafAt}
           />
         ) : null}
@@ -498,7 +536,12 @@ export function App() {
               updateSettings((s) => ({ ...s, hideTextForRecitation: !s.hideTextForRecitation }))
             }
             onPlayAyah={(s, a) => void audioEngine.playAyah(s, a)}
+            onPlayAyahRepeat={(s, a, repeat) => {
+              audioEngine.setRepeatCount(repeat);
+              void audioEngine.playAyah(s, a);
+            }}
             onPlayPageFrom={(p, vKey) => void audioEngine.playPage(p, vKey)}
+            themeMode={themeMode}
             onOpenQuickReview={(p) => {
               setCurrentPage(p);
               setMoreTab('srs');
@@ -609,6 +652,7 @@ export function App() {
         currentMushafPage={currentPage}
         docked={isMushafActive}
         onJumpToAudioPage={(p) => openMushafAt(p)}
+        onOpenDrivingMode={() => setDrivingModeOpen(true)}
       />
 
       {/* Search & Bookmarks Modal */}
@@ -616,6 +660,13 @@ export function App() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         onSelectLocation={handleJumpLocation}
+      />
+
+      {/* Safe Driving & Walking Mode Overlay (#6) */}
+      <DrivingModeModal
+        open={drivingModeOpen}
+        onClose={() => setDrivingModeOpen(false)}
+        snapshot={audioSnap}
       />
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -10,6 +11,8 @@ import {
   Maximize2,
   Minimize2,
   Play,
+  Repeat,
+  Share2,
   ShieldCheck,
   Sparkles,
   Volume2,
@@ -26,6 +29,8 @@ import {
   TOTAL_PAGES,
 } from '../data/quranMeta';
 import { ensureQcfPageFont, getMushafPage, getQcfFontFamily } from '../services/quranApi';
+import { getAyahTafsirMuyassar, type TafsirEntry } from '../services/tafsirService';
+import { shareOrDownloadAyahCard } from '../services/ayahCardGenerator';
 
 interface MushafViewProps {
   pageNumber: number;
@@ -41,9 +46,11 @@ interface MushafViewProps {
   hideTextForRecitation: boolean;
   onToggleHideText: () => void;
   onPlayAyah: (surah: number, ayah: number) => void;
+  onPlayAyahRepeat: (surah: number, ayah: number, repeatCount: number) => void;
   onPlayPageFrom: (page: number, verseKey?: string) => void;
   onOpenQuickReview: (page: number) => void;
   onOpenVerifyPage: (page: number) => void;
+  themeMode?: 'light' | 'sepia' | 'dark';
 }
 
 interface RenderLineItem {
@@ -73,9 +80,11 @@ export const MushafView: React.FC<MushafViewProps> = ({
   hideTextForRecitation,
   onToggleHideText,
   onPlayAyah,
+  onPlayAyahRepeat,
   onPlayPageFrom,
   onOpenQuickReview,
   onOpenVerifyPage,
+  themeMode = 'light',
 }) => {
   const [pageData, setPageData] = useState<MushafPageRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,8 +96,35 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [noteSavedFlash, setNoteSavedFlash] = useState(false);
+  const [tafsirOpen, setTafsirOpen] = useState(false);
+  const [tafsirLoading, setTafsirLoading] = useState(false);
+  const [tafsirEntry, setTafsirEntry] = useState<TafsirEntry | null>(null);
+  const [tafsirError, setTafsirError] = useState<string | null>(null);
+  const [sharingCard, setSharingCard] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [turnDir, setTurnDir] = useState<'next' | 'prev' | null>(null);
+  const prevPageRef = useRef<number>(pageNumber);
+  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const lastTapAtRef = useRef(0);
   const bodyContainerRef = useRef<HTMLDivElement | null>(null);
   const [bodyBox, setBodyBox] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2800);
+  };
+
+  useEffect(() => {
+    if (pageNumber !== prevPageRef.current) {
+      setTurnDir(pageNumber > prevPageRef.current ? 'next' : 'prev');
+      prevPageRef.current = pageNumber;
+    }
+    setTafsirOpen(false);
+    setTafsirEntry(null);
+    setTafsirError(null);
+  }, [pageNumber]);
 
   useEffect(() => {
     const el = bodyContainerRef.current;
@@ -105,7 +141,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [loading, error, fontMode, focusMode, qcfLoaded, pageData]);
+  }, [pageNumber, loading, error, fontMode, focusMode, qcfLoaded, pageData]);
 
   const structuralMeta = useMemo(() => getPageStructuralMeta(pageNumber), [pageNumber]);
   const primarySurah = useMemo(
@@ -237,6 +273,20 @@ export const MushafView: React.FC<MushafViewProps> = ({
   };
 
   const handleVerseTap = (verseKey: string) => {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      return;
+    }
+    const now = Date.now();
+    // Double-tap anywhere on the Mushaf toggles Pure Reading Focus Mode (#10)
+    if (now - lastTapAtRef.current < 280) {
+      lastTapAtRef.current = 0;
+      setSelectedVerseKey(null);
+      onToggleFocusMode();
+      return;
+    }
+    lastTapAtRef.current = now;
+
     if (hideTextForRecitation) {
       setRevealedVerses((prev) => {
         const next = new Set(prev);
@@ -245,7 +295,96 @@ export const MushafView: React.FC<MushafViewProps> = ({
         return next;
       });
     }
-    setSelectedVerseKey((prev) => (prev === verseKey ? null : verseKey));
+    setSelectedVerseKey((prev) => {
+      const next = prev === verseKey ? null : verseKey;
+      if (next !== prev) {
+        setTafsirOpen(false);
+        setTafsirEntry(null);
+        setTafsirError(null);
+      }
+      return next;
+    });
+  };
+
+  // Long-press on any Ayah immediately repeats it 3x (#7)
+  const startLongPress = (surahNumber: number, ayahNumber: number, verseKey: string) => {
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    longPressTriggeredRef.current = false;
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      setSelectedVerseKey(verseKey);
+      onPlayAyahRepeat(surahNumber, ayahNumber, 3);
+      showToast(`تكرار الآية ${ayahNumber} (3×) لتثبيت الحفظ ✓`);
+    }, 550);
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  // Horizontal touch swipe to turn Madani Mushaf pages (#1)
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      time: Date.now(),
+    };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    cancelLongPress();
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    const dt = Date.now() - start.time;
+    if (dt > 650 || Math.abs(dy) > 58 || Math.abs(dx) < 52) return;
+    // RTL Arabic Mushaf: swipe right -> next page (+1), swipe left -> previous page (-1)
+    if (dx > 52 && pageNumber < TOTAL_PAGES) {
+      onChangePage(pageNumber + 1);
+    } else if (dx < -52 && pageNumber > 1) {
+      onChangePage(pageNumber - 1);
+    }
+  };
+
+  const handleToggleTafsir = async (surah: number, ayah: number) => {
+    if (tafsirOpen) {
+      setTafsirOpen(false);
+      return;
+    }
+    setTafsirOpen(true);
+    setTafsirLoading(true);
+    setTafsirError(null);
+    try {
+      const entry = await getAyahTafsirMuyassar(surah, ayah);
+      setTafsirEntry(entry);
+    } catch (err) {
+      setTafsirError(err instanceof Error ? err.message : 'تعذر تحميل التفسير الميسّر.');
+    } finally {
+      setTafsirLoading(false);
+    }
+  };
+
+  const handleShareAyahCard = async (surah: number, ayah: number, textUthmani: string) => {
+    setSharingCard(true);
+    try {
+      const result = await shareOrDownloadAyahCard({
+        surahNumber: surah,
+        ayahNumber: ayah,
+        textUthmani,
+        theme: themeMode === 'sepia' ? 'sepia' : 'emerald',
+      });
+      showToast(result === 'shared' ? 'تم تجهيز بطاقة الآية للمشاركة ✓' : 'تم تنزيل بطاقة الآية كصورة PNG ✓');
+    } catch {
+      showToast('تعذر إنشاء بطاقة الصورة حالياً.');
+    } finally {
+      setSharingCard(false);
+    }
   };
 
   const selectedVerseObj = useMemo(
@@ -255,7 +394,8 @@ export const MushafView: React.FC<MushafViewProps> = ({
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-1.5">
-      {/* Compact Single-Row Mushaf Toolbar */}
+      {/* Compact Single-Row Mushaf Toolbar (hidden in 100% Pure Reading Focus Mode #10) */}
+      {!focusMode ? (
       <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-[#d9c59a]/70 bg-white/90 px-2.5 py-1.5 shadow-xs">
         <div className="flex items-center gap-1.5">
           {/* Surah selector */}
@@ -373,12 +513,20 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 ? 'border-[#0f2e25] bg-[#0f2e25] text-white'
                 : 'border-[#d9c59a] bg-[#fdfaf2] text-[#0f2e25] hover:bg-[#f2e8d0]'
             }`}
-            title="وضع التركيز"
+            title="وضع القراءة الصافية (أو لمس مزدوج على الصفحة)"
           >
             {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
         </div>
       </div>
+      ) : null}
+
+      {/* Brief Non-Intrusive Toast (Long-Press Repeat / Share Card feedback) */}
+      {toastMsg ? (
+        <div className="rounded-xl bg-[#0f2e25] px-3 py-1.5 text-center text-xs font-bold text-[#f6de9b] shadow-sm">
+          {toastMsg}
+        </div>
+      ) : null}
 
       {/* Personal Page Notes Drawer (Feature #4) */}
       {noteOpen ? (
@@ -417,63 +565,125 @@ export const MushafView: React.FC<MushafViewProps> = ({
         </div>
       ) : null}
 
-      {/* Selected Ayah Action Bar */}
+      {/* Selected Ayah Action Bar (Play • Repeat 3×/5× • Tafsir Al-Muyassar #8 • Share Card #9 • Bookmark) */}
       {selectedVerseObj ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#0f2e25]/25 bg-[#0f2e25] px-3.5 py-2.5 text-white shadow-sm">
-          <div className="flex items-center gap-2 text-xs sm:text-sm">
-            <span className="rounded-lg bg-[#b88a2d]/30 px-2 py-0.5 font-bold text-[#f6de9b]">
-              {selectedVerseObj.verseKey}
-            </span>
-            <span className="font-semibold">
-              سورة {getSurahInfo(selectedVerseObj.surahNumber).nameAr} — الآية {selectedVerseObj.ayahNumber}
-            </span>
+        <div className="space-y-2 rounded-2xl border border-[#0f2e25]/25 bg-[#0f2e25] px-3 py-2 text-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="rounded-lg bg-[#b88a2d]/30 px-2 py-0.5 font-bold text-[#f6de9b]">
+                {selectedVerseObj.verseKey}
+              </span>
+              <span className="font-semibold">
+                سورة {getSurahInfo(selectedVerseObj.surahNumber).nameAr} — الآية {selectedVerseObj.ayahNumber}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onPlayAyah(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber)}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#d4a948] px-2.5 py-1 text-[11px] font-bold text-[#0f2e25] hover:bg-[#e4bc5e]"
+              >
+                <Play className="h-3 w-3 fill-current" />
+                <span>تشغيل</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onPlayAyahRepeat(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber, 3);
+                  showToast(`تكرار الآية ${selectedVerseObj.ayahNumber} (3×) ✓`);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-[#f6de9b] hover:bg-white/25"
+                title="تكرار الآية 3 مرات (أو بالضغط المطوّل على الآية)"
+              >
+                <Repeat className="h-3 w-3" />
+                <span>3×</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggleTafsir(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber)}
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition ${
+                  tafsirOpen ? 'bg-[#d4a948] text-[#0f2e25]' : 'bg-white/15 text-white hover:bg-white/25'
+                }`}
+              >
+                <BookOpen className="h-3 w-3" />
+                <span>التفسير الميسّر</span>
+              </button>
+              <button
+                type="button"
+                disabled={sharingCard}
+                onClick={() =>
+                  void handleShareAyahCard(
+                    selectedVerseObj.surahNumber,
+                    selectedVerseObj.ayahNumber,
+                    selectedVerseObj.textUthmani,
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25 disabled:opacity-50"
+              >
+                <Share2 className="h-3 w-3" />
+                <span>{sharingCard ? 'جارٍ التجهيز...' : 'مشاركة كصورة'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onPlayPageFrom(pageNumber, selectedVerseObj.verseKey)}
+                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25"
+              >
+                <Volume2 className="h-3 w-3" />
+                <span>لنهاية الصفحة</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleToggleBookmark(
+                    selectedVerseObj.verseKey,
+                    selectedVerseObj.surahNumber,
+                    selectedVerseObj.ayahNumber,
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25"
+              >
+                {bookmarksMap.has(selectedVerseObj.verseKey) ? (
+                  <>
+                    <BookmarkCheck className="h-3 w-3 text-[#f6de9b]" />
+                    <span>محفوظة</span>
+                  </>
+                ) : (
+                  <>
+                    <Bookmark className="h-3 w-3" />
+                    <span>علامة</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onPlayAyah(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber)}
-              className="inline-flex items-center gap-1 rounded-xl bg-[#d4a948] px-3 py-1.5 text-xs font-bold text-[#0f2e25] hover:bg-[#e4bc5e]"
-            >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              <span>تشغيل الآية</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onPlayPageFrom(pageNumber, selectedVerseObj.verseKey)}
-              className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
-            >
-              <Volume2 className="h-3.5 w-3.5" />
-              <span>من هنا لنهاية الصفحة</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void handleToggleBookmark(
-                  selectedVerseObj.verseKey,
-                  selectedVerseObj.surahNumber,
-                  selectedVerseObj.ayahNumber,
-                )
-              }
-              className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
-            >
-              {bookmarksMap.has(selectedVerseObj.verseKey) ? (
-                <>
-                  <BookmarkCheck className="h-3.5 w-3.5 text-[#f6de9b]" />
-                  <span>إزالة العلامة</span>
-                </>
-              ) : (
-                <>
-                  <Bookmark className="h-3.5 w-3.5" />
-                  <span>حفظ علامة</span>
-                </>
-              )}
-            </button>
-          </div>
+
+          {/* On-Demand Concise Tafsir Al-Muyassar Drawer (#8) */}
+          {tafsirOpen ? (
+            <div className="rounded-xl border border-white/15 bg-black/25 px-3 py-2 text-xs leading-relaxed text-emerald-50">
+              {tafsirLoading ? (
+                <span className="text-[#f6de9b]">جارٍ جلب التفسير الميسّر...</span>
+              ) : tafsirError ? (
+                <span className="text-amber-300">{tafsirError}</span>
+              ) : tafsirEntry ? (
+                <div>
+                  <p>{tafsirEntry.text}</p>
+                  <div className="mt-1 text-[10px] font-bold text-[#f6de9b]/80">{tafsirEntry.sourceNameAr}</div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {/* Authentic Single-Screen No-Scroll Madani Mushaf Page Frame */}
-      <div className="mushaf-page-frame relative flex min-h-0 flex-1 flex-col justify-between rounded-2xl px-3 py-1.5 sm:rounded-3xl sm:px-7 sm:py-2.5">
+      {/* Authentic Single-Screen No-Scroll Madani Mushaf Page Frame (Swipe #1 + Smooth Turn + Double-Tap Zen #10) */}
+      <div
+        key={`mushaf-frame-${pageNumber}`}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className={`mushaf-page-frame relative flex min-h-0 flex-1 flex-col justify-between rounded-2xl px-3 py-1.5 sm:rounded-3xl sm:px-7 sm:py-2.5 ${
+          turnDir === 'next' ? 'mushaf-turn-next' : turnDir === 'prev' ? 'mushaf-turn-prev' : ''
+        }`}
+      >
         {/* Mushaf Top Metadata Header */}
         <div className="mb-0.5 flex shrink-0 items-center justify-between border-b border-[#d9c59a]/70 pb-0.5 text-[11px] font-semibold text-[#5b4721] sm:mb-1 sm:pb-1 sm:text-xs">
           <div className="flex items-center gap-1.5">
@@ -550,18 +760,22 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       <span
                         key={`${item.verseKey}-${item.word.id}`}
                         onClick={() => handleVerseTap(item.verseKey)}
+                        onPointerDown={() => startLongPress(item.surahNumber, item.ayahNumber, item.verseKey)}
+                        onPointerUp={cancelLongPress}
+                        onPointerLeave={cancelLongPress}
+                        onPointerCancel={cancelLongPress}
                         className={`cursor-pointer rounded-md px-[1px] transition-colors ${
                           isActiveWord
-                            ? 'bg-[#d4a948]/55 text-[#0a231b]'
+                            ? 'mushaf-ayah-active-glow bg-[#d4a948]/55 text-[#0a231b]'
                             : isActiveVerse
-                              ? 'bg-[#e9d59c]/50 text-[#0f2e25]'
+                              ? 'mushaf-ayah-active-glow bg-[#e9d59c]/50 text-[#0f2e25]'
                               : isSelected
                                 ? 'bg-[#0f2e25]/12'
                                 : 'hover:bg-[#d9c59a]/25'
                         } ${isBookmarked && item.word.charTypeName === 'end' ? 'text-[#b88a2d]' : ''} ${
                           isBlurred && item.word.charTypeName !== 'end' ? 'blur-[7px] hover:blur-[3px]' : ''
                         }`}
-                        title={`${item.verseKey} — اضغط للتشغيل أو العلامة`}
+                        title={`${item.verseKey} — اضغط للتفسير والمشاركة • اضغط مطوّلاً لتكرار 3×`}
                       >
                         {item.word.codeV2 || item.word.textUthmani}
                       </span>

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
   BookOpen,
+  Car,
   ChevronDown,
   ChevronUp,
   Headphones,
+  Moon,
   Pause,
   Play,
   Radio,
@@ -21,6 +23,7 @@ interface AudioPlayerBarProps {
   currentMushafPage: number;
   docked?: boolean;
   onJumpToAudioPage?: (page: number) => void;
+  onOpenDrivingMode?: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -45,6 +48,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   currentMushafPage,
   docked = false,
   onJumpToAudioPage,
+  onOpenDrivingMode,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [rangeStart, setRangeStart] = useState(snapshot.rangeStartPage || currentMushafPage);
@@ -119,6 +123,16 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               {snapshot.repeatCount !== 1 ? (
                 <span className="shrink-0 text-[10px] text-[#f6de9b]">
                   ×{snapshot.repeatCount === 0 ? '∞' : snapshot.repeatCount}
+                </span>
+              ) : null}
+              {snapshot.sleepTimerMode !== 'off' ? (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-white/10 px-1 py-0.5 text-[10px] font-bold text-[#f6de9b]">
+                  <Moon className="h-2.5 w-2.5" />
+                  <span>
+                    {snapshot.sleepTimerMode === 'end_of_surah'
+                      ? 'نهاية السورة'
+                      : formatTime(snapshot.sleepTimerRemainingSec)}
+                  </span>
                 </span>
               ) : null}
             </div>
@@ -326,6 +340,59 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                   <span>متابعة المصحف تلقائياً</span>
                 </label>
               </div>
+            </div>
+
+            {/* Smart Sleep Timer (#4) + Driving Mode (#6) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#f6de9b]">
+                  <Moon className="h-3.5 w-3.5" />
+                  <span>مؤقت النوم:</span>
+                </span>
+                {[
+                  { id: 'off', label: 'إيقاف', onClick: () => audioEngine.setSleepTimer('off') },
+                  { id: '15', label: '15 د', onClick: () => audioEngine.setSleepTimer('minutes', 15) },
+                  { id: '30', label: '30 د', onClick: () => audioEngine.setSleepTimer('minutes', 30) },
+                  { id: 'end', label: 'نهاية السورة', onClick: () => audioEngine.setSleepTimer('end_of_surah') },
+                ].map((opt) => {
+                  const active =
+                    (opt.id === 'off' && snapshot.sleepTimerMode === 'off') ||
+                    (opt.id === 'end' && snapshot.sleepTimerMode === 'end_of_surah') ||
+                    (opt.id === '15' &&
+                      snapshot.sleepTimerMode === 'minutes' &&
+                      snapshot.sleepTimerRemainingSec <= 15 * 60 &&
+                      snapshot.sleepTimerRemainingSec > 0) ||
+                    (opt.id === '30' &&
+                      snapshot.sleepTimerMode === 'minutes' &&
+                      snapshot.sleepTimerRemainingSec > 15 * 60);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={opt.onClick}
+                      className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                        active ? 'bg-[#d9ae4e] text-[#0d2820]' : 'bg-white/10 text-white hover:bg-white/20'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {onOpenDrivingMode ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    onOpenDrivingMode();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-[11px] font-bold text-[#f6de9b] hover:bg-white/25"
+                >
+                  <Car className="h-3.5 w-3.5" />
+                  <span>وضع القيادة والمشي</span>
+                </button>
+              ) : null}
             </div>
           </div>
         ) : null}

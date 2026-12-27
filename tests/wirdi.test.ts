@@ -238,6 +238,21 @@ describe('Continuous 7-Listen Plan with 4 Selectable Daily Units (نصف حزب 
     expect(getSegmentForDayIndex(40, 3, 1).khatmaCycle).toBe(2);
     // 0.5 Hizb per day (1 half-hizb): Day 120 -> Khatma #2
     expect(getSegmentForDayIndex(120, 1, 1).khatmaCycle).toBe(2);
+
+    // Streak calculation: 3 consecutive days of review logs -> streakDays === 3
+    const day0Ms = new Date(2026, 11, 26, 10, 0, 0).getTime();
+    const streakSched = buildContinuousSchedule({
+      plan: createDefaultContinuousPlan(new Date(day0Ms)),
+      cards: [],
+      logs: [
+        { pageNumber: 2, surahNumber: 2, mode: 'mushaf_follow', grade: 'good', durationSec: 300, reciterId: 'alafasy', timestamp: day0Ms },
+        { pageNumber: 2, surahNumber: 2, mode: 'mushaf_follow', grade: 'good', durationSec: 300, reciterId: 'alafasy', timestamp: day0Ms - 86_400_000 },
+        { pageNumber: 2, surahNumber: 2, mode: 'mushaf_follow', grade: 'good', durationSec: 300, reciterId: 'alafasy', timestamp: day0Ms - 2 * 86_400_000 },
+      ],
+      liveSessionListenSec: 0,
+      now: new Date(day0Ms),
+    });
+    expect(streakSched.streakDays).toBe(3);
   });
 });
 

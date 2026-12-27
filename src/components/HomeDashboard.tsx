@@ -7,9 +7,11 @@ import {
   BookmarkCheck,
   Briefcase,
   CalendarPlus,
+  Car,
   Check,
   Clock,
   EyeOff,
+  Flame,
   Moon,
   Pause,
   Play,
@@ -57,6 +59,7 @@ interface HomeDashboardProps {
   onOpenMushafPage: (page: number, enableRecitationMode?: boolean) => void;
   onResumeFromMemory: () => void;
   onRestartFromBeginning: () => void;
+  onOpenDrivingMode: () => void;
   onOpenFullSchedule: () => void;
   refreshSignal: number;
   onPlanMutated: () => void;
@@ -91,6 +94,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenMushafPage,
   onResumeFromMemory,
   onRestartFromBeginning,
+  onOpenDrivingMode,
   onOpenFullSchedule,
   refreshSignal,
   onPlanMutated,
@@ -301,16 +305,59 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </span>
         </div>
 
-        {/* Today's Title + Single Giant Play Button */}
+        {/* Today's Title + Circular Progress Ring (#5) + Single Giant Play Button */}
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold text-white sm:text-xl">
-              ورد اليوم: {schedule.todaySegment.shortCodeAr}
-            </h2>
-            <p className="mt-0.5 text-xs text-emerald-100/85">
-              {schedule.todaySegment.surahRangeAr} • ص {schedule.todaySegment.startPage}–{schedule.todaySegment.endPage}{' '}
-              • الشيخ {audioSnap.reciter.nameAr}
-            </p>
+          <div className="flex items-center gap-3">
+            {/* Golden Circular Daily Completion Ring */}
+            {(() => {
+              const total = Math.max(1, schedule.dailySlotTasks.length);
+              const done = schedule.dailyCompletedCount;
+              const pct = Math.min(1, done / total);
+              const r = 22;
+              const circ = 2 * Math.PI * r;
+              const offset = circ * (1 - pct);
+              return (
+                <div className="relative flex h-14 w-14 shrink-0 items-center justify-center" title={`إنجاز اليوم: ${done} من ${total}`}>
+                  <svg className="h-14 w-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
+                    <circle cx="28" cy="28" r={r} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="5" />
+                    <circle
+                      cx="28"
+                      cy="28"
+                      r={r}
+                      fill="none"
+                      stroke="#d9ae4e"
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                      strokeDasharray={circ}
+                      strokeDashoffset={offset}
+                      className="transition-all duration-500"
+                    />
+                  </svg>
+                  <span className="absolute text-xs font-extrabold text-[#f6de9b]">
+                    {done}/{total}
+                  </span>
+                </div>
+              );
+            })()}
+
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-extrabold text-white sm:text-xl">
+                  ورد اليوم: {schedule.todaySegment.shortCodeAr}
+                </h2>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-extrabold text-[#f6de9b]"
+                  title="سلسلة الأيام المتواصلة"
+                >
+                  <Flame className="h-3 w-3 text-amber-300" />
+                  <span>{schedule.streakDays > 0 ? `${schedule.streakDays} يوم متواصل` : 'ابدأ سلسلتك اليوم'}</span>
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-emerald-100/85">
+                {schedule.todaySegment.surahRangeAr} • ص {schedule.todaySegment.startPage}–{schedule.todaySegment.endPage}{' '}
+                • الشيخ {audioSnap.reciter.nameAr}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -360,6 +407,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             >
               <Radio className="h-3.5 w-3.5" />
               <span>للعمل</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenDrivingMode}
+              className="inline-flex items-center gap-1 rounded-2xl bg-white/12 px-3 py-2.5 text-xs font-bold text-[#f6de9b] hover:bg-white/20"
+              title="وضع القيادة والمشي بأزرار ضخمة بلا قراءة"
+            >
+              <Car className="h-3.5 w-3.5" />
+              <span>قيادة</span>
             </button>
 
             {!confirmRestart ? (

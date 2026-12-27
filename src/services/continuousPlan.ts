@@ -244,6 +244,7 @@ export interface ContinuousScheduleSummary {
   weekListenedMin: number;
   monthListenedMin: number;
   completedFull7ListenCount: number;
+  streakDays: number;
 }
 
 export async function loadContinuousPlan(): Promise<ContinuousPlanConfig> {
@@ -557,6 +558,31 @@ export function buildContinuousSchedule(params: {
     day: 'numeric',
   });
 
+  // Compute consecutive active days streak from review logs + completed daily tasks
+  const activeDayKeys = new Set<string>();
+  for (const log of params.logs) {
+    activeDayKeys.add(getDayKey(new Date(log.timestamp)));
+  }
+  for (const tid of params.plan.completedTaskIds) {
+    const m = /^day:(\d+):/.exec(tid);
+    if (m) {
+      const idx = Number(m[1]);
+      if (Number.isFinite(idx)) {
+        const dMs = parseDayKeyUtcMs(params.plan.startDateKey) + idx * 86_400_000;
+        activeDayKeys.add(getDayKey(new Date(dMs)));
+      }
+    }
+  }
+  let streakDays = 0;
+  const cursor = new Date(now);
+  if (!activeDayKeys.has(getDayKey(cursor))) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  while (activeDayKeys.has(getDayKey(cursor))) {
+    streakDays += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
   return {
     dayIndex,
     journeyDayNumber: dayIndex + 1,
@@ -581,6 +607,7 @@ export function buildContinuousSchedule(params: {
     weekListenedMin,
     monthListenedMin,
     completedFull7ListenCount,
+    streakDays,
   };
 }
 
