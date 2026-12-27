@@ -131,6 +131,8 @@ export interface CompletedHalfHizbEntry {
   halfHizbNumber: number; // 1..120
   khatmaCycle: number; // 1, 2, ...
   completedOnDayKey: string; // "YYYY-MM-DD"
+  /** 0-based active journey day on which this half-hizb was completed (keeps SRS immune to calendar pauses) */
+  completedOnJourneyDay?: number;
   completedAt: number;
   source: 'station' | 'audio' | 'manual';
 }
@@ -160,6 +162,12 @@ export interface ContinuousPlanConfig {
   completedTaskIds: string[];
   /** Internal authoritative completion ledger preventing skipped or repeated half-hizbs across pace changes */
   completedHalfHizbs?: CompletedHalfHizbEntry[];
+  /** Strict daily-completion gate: number of journey days where ALL daily tasks were completed */
+  completedDaysCount?: number;
+  /** Calendar date ("YYYY-MM-DD") when the most recent journey day was 100% completed */
+  lastCompletedCalendarKey?: string | null;
+  /** Calendar date when the current unfinished day began */
+  activeDayStartedOnKey?: string;
   updatedAt: number;
 }
 
@@ -178,16 +186,33 @@ export function diffDaysBetweenKeys(fromKey: string, toKey: string): number {
 }
 
 export function createDefaultContinuousPlan(now = new Date()): ContinuousPlanConfig {
+  const todayKey = getDayKey(now);
   return {
-    startDateKey: getDayKey(now),
+    startDateKey: todayKey,
     manualDayOffset: 0,
     startingHalfHizb: 1,
     dailyHalfHizbs: 1,
     dayOneRepeats: 2,
     completedTaskIds: [],
     completedHalfHizbs: [],
+    completedDaysCount: 0,
+    lastCompletedCalendarKey: null,
+    activeDayStartedOnKey: todayKey,
     updatedAt: now.getTime(),
   };
+}
+
+/**
+ * Strict completion-gated day index:
+ * - Never advances by calendar time alone if today's tasks are unfinished.
+ * - Stays on the same day until ALL daily tasks are completed; once 100% completed,
+ *   the next day's tasks automatically unlock on the following calendar day.
+ */
+export function computeActiveDayIndex(plan: ContinuousPlanConfig, todayKey: string): number {
+  const completedDays = Math.max(0, Math.trunc(plan.completedDaysCount ?? 0));
+  const finishedToday = Boolean(plan.lastCompletedCalendarKey && plan.lastCompletedCalendarKey === todayKey);
+  const baseDay = finishedToday ? Math.max(0, completedDays - 1) : completedDays;
+  return Math.max(0, baseDay + (plan.manualDayOffset ?? 0));
 }
 
 /**
@@ -213,6 +238,8 @@ export function reconcileProgressLedger(
         halfHizbNumber: hh,
         khatmaCycle: cycle,
         completedOnDayKey: e.completedOnDayKey || todayKey,
+        completedOnJourneyDay:
+          typeof e.completedOnJourneyDay === 'number' ? Math.max(0, Math.trunc(e.completedOnJourneyDay)) : undefined,
         completedAt: e.completedAt || Date.now(),
         source: e.source || 'station',
       });
@@ -292,7 +319,11 @@ function getLedgerDueReviewsForDay(
   const out: DueReviewSegment[] = [];
   for (const st of stageMap) {
     const matching = allEntries
-      .filter((e) => diffDaysBetweenKeys(e.completedOnDayKey, todayKey) === st.offset)
+      .filter((e) =>
+        typeof e.completedOnJourneyDay === 'number'
+          ? dayIndex - e.completedOnJourneyDay === st.offset
+          : diffDaysBetweenKeys(e.completedOnDayKey, todayKey) === st.offset,
+      )
       .map((e) => e.halfHizbNumber)
       .sort((a, b) => a - b);
     if (matching.length === 0) continue;
@@ -468,6 +499,9 @@ export interface ContinuousScheduleSummary {
   /** Helpful Arabic status line when continuing mid-day after switching daily pace (e.g. 5p -> Juz remaining 15p) */
   continuationNoticeAr: string | null;
   todayTargetSatisfiedByLedger: boolean;
+  /** Strict daily-completion gate status */
+  dayGateStatus: 'in_progress' | 'carried_over' | 'completed_waiting_tomorrow';
+  dayGateMessageAr: string | null;
 }
 
 export async function loadContinuousPlan(): Promise<ContinuousPlanConfig> {
@@ -523,8 +557,7 @@ export function buildContinuousSchedule(params: {
       ? params.reciterMinPerHalfHizb
       : unitOption.estimatedMinPerListen / span;
 
-  const elapsedCalendarDays = diffDaysBetweenKeys(params.plan.startDateKey, todayKey);
-  const dayIndex = Math.max(0, elapsedCalendarDays + params.plan.manualDayOffset);
+  const dayIndex = computeActiveDayIndex(params.plan, todayKey);
 
   const ledger = reconcileProgressLedger(params.plan.completedHalfHizbs, todayKey);
 
@@ -970,6 +1003,26 @@ export function buildContinuousSchedule(params: {
     cursor.setDate(cursor.getDate() - 1);
   }
 
+  const dailyCompletedCount = dailySlotTasks.filter((t) => t.completed).length;
+  const allTasksCompletedToday = dailySlotTasks.length > 0 && dailyCompletedCount === dailySlotTasks.length;
+  const remainingTaskCount = Math.max(0, dailySlotTasks.length - dailyCompletedCount);
+
+  let dayGateStatus: ContinuousScheduleSummary['dayGateStatus'] = 'in_progress';
+  let dayGateMessageAr: string | null = null;
+
+  if (allTasksCompletedToday || (params.plan.lastCompletedCalendarKey === todayKey && !continuationNoticeAr)) {
+    dayGateStatus = 'completed_waiting_tomorrow';
+    dayGateMessageAr = 'أتممت جميع مهام اليوم بحمد الله — ستفتح مهام اليوم التالي تلقائياً غداً.';
+  } else {
+    const isCarriedOver = params.plan.lastCompletedCalendarKey
+      ? diffDaysBetweenKeys(params.plan.lastCompletedCalendarKey, todayKey) >= 2
+      : diffDaysBetweenKeys(params.plan.activeDayStartedOnKey || params.plan.startDateKey, todayKey) >= 1;
+    if (isCarriedOver) {
+      dayGateStatus = 'carried_over';
+      dayGateMessageAr = `ما زلت في مكانك لحين إتمام مهام هذا اليوم (بقي ${remainingTaskCount} ${remainingTaskCount === 1 ? 'محطة' : remainingTaskCount === 2 ? 'محطتان' : 'محطات'}) — لن تنتقل لليوم التالي حتى تكملها.`;
+    }
+  }
+
   return {
     dayIndex,
     journeyDayNumber: dayIndex + 1,
@@ -989,7 +1042,7 @@ export function buildContinuousSchedule(params: {
     dailyTotalMin,
     dailyRemainingMin,
     dailyExtraMin,
-    dailyCompletedCount: dailySlotTasks.filter((t) => t.completed).length,
+    dailyCompletedCount,
     weeklyTotalMin,
     weeklyRemainingMin,
     monthlyTotalMin,
@@ -1002,6 +1055,8 @@ export function buildContinuousSchedule(params: {
     ledger,
     continuationNoticeAr,
     todayTargetSatisfiedByLedger,
+    dayGateStatus,
+    dayGateMessageAr,
   };
 }
 
@@ -1015,8 +1070,10 @@ export function recordHalfHizbRangeInPlan(
   spanHalfHizbs: number,
   source: CompletedHalfHizbEntry['source'] = 'station',
   now = new Date(),
+  journeyDay?: number,
 ): ContinuousPlanConfig {
   const todayKey = getDayKey(now);
+  const resolvedJourneyDay = typeof journeyDay === 'number' ? journeyDay : computeActiveDayIndex(plan, todayKey);
   const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
   const nextEntries = [...ledger.allEntries];
   for (let offset = 0; offset < spanHalfHizbs; offset++) {
@@ -1026,6 +1083,7 @@ export function recordHalfHizbRangeInPlan(
       halfHizbNumber: hh,
       khatmaCycle: ledger.currentKhatmaCycle,
       completedOnDayKey: todayKey,
+      completedOnJourneyDay: resolvedJourneyDay,
       completedAt: now.getTime(),
       source,
     });
@@ -1036,6 +1094,58 @@ export function recordHalfHizbRangeInPlan(
     completedHalfHizbs: reconciled.allEntries,
     updatedAt: now.getTime(),
   };
+}
+
+/**
+ * Pure strict-gate transition:
+ * - Marks `task.id` completed.
+ * - ONLY when ALL tasks of today are completed does it commit today's half-hizb(s)
+ *   to the ledger and mark today finished so the next day unlocks tomorrow.
+ * - If any task remains incomplete, the user stays on the exact same day until finished.
+ */
+export function applyTaskCompletionToPlan(
+  plan: ContinuousPlanConfig,
+  task: DailySlotTask,
+  allTodayTasks: DailySlotTask[],
+  now = new Date(),
+): { plan: ContinuousPlanConfig; dayCompletedNow: boolean } {
+  const todayKey = getDayKey(now);
+  const activeDayIndex = computeActiveDayIndex(plan, todayKey);
+  const nextCompleted = new Set(plan.completedTaskIds);
+  nextCompleted.add(task.id);
+
+  let nextPlan: ContinuousPlanConfig = {
+    ...plan,
+    completedTaskIds: Array.from(nextCompleted).slice(-400),
+    updatedAt: now.getTime(),
+  };
+
+  const tasksToCheck = allTodayTasks.length > 0 ? allTodayTasks : [task];
+  const allDoneNow = tasksToCheck.every((t) => nextCompleted.has(t.id) || t.completed);
+
+  let dayCompletedNow = false;
+  if (allDoneNow) {
+    const newSegTask = tasksToCheck.find((t) => t.slotId === 'after_fajr') ?? task;
+    nextPlan = recordHalfHizbRangeInPlan(
+      nextPlan,
+      newSegTask.startHalfHizb,
+      newSegTask.spanHalfHizbs,
+      'station',
+      now,
+      activeDayIndex,
+    );
+    if (plan.lastCompletedCalendarKey !== todayKey) {
+      nextPlan = {
+        ...nextPlan,
+        completedDaysCount: Math.max(0, Math.trunc(plan.completedDaysCount ?? 0)) + 1,
+        lastCompletedCalendarKey: todayKey,
+        activeDayStartedOnKey: todayKey,
+      };
+      dayCompletedNow = true;
+    }
+  }
+
+  return { plan: nextPlan, dayCompletedNow };
 }
 
 export async function toggleHalfHizbInLedger(
@@ -1111,10 +1221,8 @@ export async function markDailySlotCompleted(
   plan: ContinuousPlanConfig,
   task: DailySlotTask,
   reciterId: string,
-): Promise<ContinuousPlanConfig> {
-  const nextCompleted = new Set(plan.completedTaskIds);
-  nextCompleted.add(task.id);
-
+  allTodayTasks: DailySlotTask[] = [],
+): Promise<{ plan: ContinuousPlanConfig; dayCompletedNow: boolean }> {
   const modeMap = {
     background: 'background_listen',
     focused: 'mushaf_follow',
@@ -1142,18 +1250,9 @@ export async function markDailySlotCompleted(
     reciterId,
   });
 
-  // Record today's new-segment half-hizbs into the authoritative completion ledger
-  let basePlan: ContinuousPlanConfig = {
-    ...plan,
-    completedTaskIds: Array.from(nextCompleted).slice(-400),
-    updatedAt: now.getTime(),
-  };
-  if (task.slotId === 'after_fajr' || task.slotId === 'during_work' || task.id.includes(':new:')) {
-    basePlan = recordHalfHizbRangeInPlan(basePlan, task.startHalfHizb, task.spanHalfHizbs, 'station', now);
-  }
-
-  await saveContinuousPlan(basePlan);
-  return basePlan;
+  const result = applyTaskCompletionToPlan(plan, task, allTodayTasks, now);
+  await saveContinuousPlan(result.plan);
+  return result;
 }
 
 export async function markPeriodTaskCompleted(
@@ -1187,8 +1286,7 @@ export async function stepBackToPreviousHalfHizbDay(
   plan: ContinuousPlanConfig,
   now = new Date(),
 ): Promise<ContinuousPlanConfig> {
-  const elapsed = diffDaysBetweenKeys(plan.startDateKey, getDayKey(now));
-  const currentDayIndex = elapsed + plan.manualDayOffset;
+  const currentDayIndex = computeActiveDayIndex(plan, getDayKey(now));
   if (currentDayIndex <= 0) {
     return resetPlanToBeginning(plan, now);
   }
@@ -1206,13 +1304,17 @@ export async function resetPlanToBeginning(
   now = new Date(),
   clearCompletedTasks = true,
 ): Promise<ContinuousPlanConfig> {
+  const todayKey = getDayKey(now);
   const updated: ContinuousPlanConfig = {
     ...plan,
-    startDateKey: getDayKey(now),
+    startDateKey: todayKey,
     manualDayOffset: 0,
     startingHalfHizb: 1,
     completedTaskIds: clearCompletedTasks ? [] : plan.completedTaskIds,
     completedHalfHizbs: clearCompletedTasks ? [] : plan.completedHalfHizbs,
+    completedDaysCount: clearCompletedTasks ? 0 : (plan.completedDaysCount ?? 0),
+    lastCompletedCalendarKey: clearCompletedTasks ? null : (plan.lastCompletedCalendarKey ?? null),
+    activeDayStartedOnKey: todayKey,
     updatedAt: now.getTime(),
   };
   await saveContinuousPlan(updated);
@@ -1222,11 +1324,26 @@ export async function resetPlanToBeginning(
 export async function setDailyUnitPace(
   plan: ContinuousPlanConfig,
   dailyHalfHizbs: DailyHalfHizbSpan,
+  now = new Date(),
 ): Promise<ContinuousPlanConfig> {
+  const todayKey = getDayKey(now);
+  const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
+  let completedDaysCount = Math.max(0, Math.trunc(plan.completedDaysCount ?? 0));
+  let lastCompletedCalendarKey = plan.lastCompletedCalendarKey ?? null;
+
+  // If the user already finished today on a smaller pace (e.g., 5 pages) and upgrades to Juz (20 pages),
+  // reopen today's gate so they finish the remaining 15 pages before tomorrow unlocks the next day.
+  if (lastCompletedCalendarKey === todayKey && ledger.completedToday.length < dailyHalfHizbs) {
+    completedDaysCount = Math.max(0, completedDaysCount - 1);
+    lastCompletedCalendarKey = null;
+  }
+
   const updated: ContinuousPlanConfig = {
     ...plan,
     dailyHalfHizbs,
-    updatedAt: Date.now(),
+    completedDaysCount,
+    lastCompletedCalendarKey,
+    updatedAt: now.getTime(),
   };
   await saveContinuousPlan(updated);
   return updated;
@@ -1235,11 +1352,26 @@ export async function setDailyUnitPace(
 export async function setDailyRepeatCount(
   plan: ContinuousPlanConfig,
   dayOneRepeats: DailyRepeatCount,
+  now = new Date(),
 ): Promise<ContinuousPlanConfig> {
+  const todayKey = getDayKey(now);
+  const safeNext = normalizeDailyRepeatCount(dayOneRepeats);
+  const prev = normalizeDailyRepeatCount(plan.dayOneRepeats);
+  let completedDaysCount = Math.max(0, Math.trunc(plan.completedDaysCount ?? 0));
+  let lastCompletedCalendarKey = plan.lastCompletedCalendarKey ?? null;
+
+  // If user increases today's repeat count after finishing fewer repeats today, reopen today's gate
+  if (lastCompletedCalendarKey === todayKey && safeNext > prev) {
+    completedDaysCount = Math.max(0, completedDaysCount - 1);
+    lastCompletedCalendarKey = null;
+  }
+
   const updated: ContinuousPlanConfig = {
     ...plan,
-    dayOneRepeats: normalizeDailyRepeatCount(dayOneRepeats),
-    updatedAt: Date.now(),
+    dayOneRepeats: safeNext,
+    completedDaysCount,
+    lastCompletedCalendarKey,
+    updatedAt: now.getTime(),
   };
   await saveContinuousPlan(updated);
   return updated;

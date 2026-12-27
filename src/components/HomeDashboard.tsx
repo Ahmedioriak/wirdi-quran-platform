@@ -225,8 +225,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     if (task.completed) return;
     setBusyId(task.id);
     try {
-      setPlan(await markDailySlotCompleted(plan, task, audioSnap.reciter.id));
+      const { plan: updated, dayCompletedNow } = await markDailySlotCompleted(
+        plan,
+        task,
+        audioSnap.reciter.id,
+        schedule.dailySlotTasks,
+      );
+      setPlan(updated);
       await reload();
+      if (dayCompletedNow) {
+        toast('أتممت جميع مهام اليوم بحمد الله — ستفتح مهام اليوم التالي تلقائياً غداً.');
+      }
       onPlanMutated();
     } finally {
       setBusyId(null);
@@ -284,6 +293,18 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 {schedule.continuationNoticeAr ? (
                   <p className="mt-2 rounded-xl bg-white/10 px-3 py-1.5 text-xs leading-relaxed text-on-ground">
                     {schedule.continuationNoticeAr}
+                  </p>
+                ) : null}
+                {schedule.dayGateMessageAr ? (
+                  <p
+                    className={cx(
+                      'mt-2 rounded-xl px-3 py-1.5 text-xs leading-relaxed',
+                      schedule.dayGateStatus === 'carried_over'
+                        ? 'bg-accent/25 text-on-ground font-medium'
+                        : 'bg-white/12 text-on-ground',
+                    )}
+                  >
+                    {schedule.dayGateMessageAr}
                   </p>
                 ) : null}
               </div>
@@ -353,9 +374,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         <Section
           title="محطات اليوم"
           hint={
-            normalizedReminder.enabled && nextReminder
-              ? `التالي ${nextReminder.slotLabelAr}، ${nextReminder.formattedTimeAr.replace(' ', '\u00A0')}`
-              : undefined
+            allDone
+              ? 'مكتملة — تفتح مهام اليوم الجديد غداً تلقائياً'
+              : normalizedReminder.enabled && nextReminder
+                ? `التالي ${nextReminder.slotLabelAr}، ${nextReminder.formattedTimeAr.replace(' ', '\u00A0')} • أكملها جميعاً للانتقال غداً`
+                : 'أكمل جميع المحطات لتفتح مهام اليوم الجديد غداً'
           }
           action={
             <Button

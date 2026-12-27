@@ -25,6 +25,7 @@ import {
   STUDY_MODES,
 } from '../src/services/spacedRepetition';
 import {
+  applyTaskCompletionToPlan,
   buildContinuousSchedule,
   createDefaultContinuousPlan,
   DAILY_REPEAT_OPTIONS,
@@ -415,8 +416,12 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     expect(midDayUpgrade.todaySegment.endPage).toBe(21);
     expect(midDayUpgrade.continuationNoticeAr).toBeTruthy();
 
-    // User finishes the remaining 3 half-hizbs (2..4) on Day 1 -> full Juz 1 complete!
-    plan = recordHalfHizbRangeInPlan(plan, 2, 3, 'station', day1);
+    // User finishes the remaining 3 half-hizbs (2..4) on Day 1 -> full Juz 1 complete & Day 1 marked done!
+    plan = {
+      ...recordHalfHizbRangeInPlan(plan, 2, 3, 'station', day1, 0),
+      completedDaysCount: 1,
+      lastCompletedCalendarKey: getDayKey(day1),
+    };
 
     // Day 2: user switches back to حزب (2 half-hizbs = 10 pages)
     plan = { ...plan, dailyHalfHizbs: 2 };
@@ -507,5 +512,58 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
       'اليوم الأول (5/5)',
     ]);
     expect(getSpacedRepeatSchedule(5).reduce((s, r) => s + r.listensRequired, 0)).toBe(10);
+  });
+
+  it('strictly holds the user in place until ALL daily tasks are completed, then unlocks the next day tomorrow without losing reviews', () => {
+    const day1 = new Date(2026, 11, 27, 9, 0, 0);
+    const day2 = new Date(2026, 11, 28, 9, 0, 0);
+    const day5 = new Date(2026, 11, 31, 9, 0, 0);
+    const day6 = new Date(2027, 0, 1, 9, 0, 0);
+
+    let plan = createDefaultContinuousPlan(day1);
+    const schedDay1 = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: day1 });
+    expect(schedDay1.dayIndex).toBe(0);
+    expect(schedDay1.dailySlotTasks).toHaveLength(4);
+
+    // User completes ONLY 2 of 4 tasks on Day 1
+    let res = applyTaskCompletionToPlan(plan, schedDay1.dailySlotTasks[0], schedDay1.dailySlotTasks, day1);
+    expect(res.dayCompletedNow).toBe(false);
+    plan = res.plan;
+    res = applyTaskCompletionToPlan(plan, schedDay1.dailySlotTasks[1], schedDay1.dailySlotTasks, day1);
+    expect(res.dayCompletedNow).toBe(false);
+    plan = res.plan;
+
+    // Next calendar day (day2) and even 4 days later (day5): MUST stay locked on Day 0 (ن1)!
+    for (const laterDate of [day2, day5]) {
+      const held = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: laterDate });
+      expect(held.dayIndex).toBe(0);
+      expect(held.todaySegment.startHalfHizb).toBe(1);
+      expect(held.dailyCompletedCount).toBe(2);
+      expect(held.dayGateStatus).toBe('carried_over');
+      expect(held.dayGateMessageAr).toBeTruthy();
+    }
+
+    // On day5, user completes the remaining 2 tasks -> Day 0 is finally 100% completed!
+    const heldDay5 = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: day5 });
+    res = applyTaskCompletionToPlan(plan, heldDay5.dailySlotTasks[2], heldDay5.dailySlotTasks, day5);
+    expect(res.dayCompletedNow).toBe(false);
+    plan = res.plan;
+    res = applyTaskCompletionToPlan(plan, heldDay5.dailySlotTasks[3], heldDay5.dailySlotTasks, day5);
+    expect(res.dayCompletedNow).toBe(true);
+    plan = res.plan;
+
+    // Still on day5 evening: stays on Day 0 showing all done & waiting for tomorrow
+    const doneDay5 = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: day5 });
+    expect(doneDay5.dayIndex).toBe(0);
+    expect(doneDay5.dayGateStatus).toBe('completed_waiting_tomorrow');
+
+    // Next calendar day (day6): automatically unlocks Day 1 (ن2) + Day-2 spaced review of ن1!
+    const unlockedDay6 = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: day6 });
+    expect(unlockedDay6.dayIndex).toBe(1);
+    expect(unlockedDay6.todaySegment.startHalfHizb).toBe(2);
+    expect(unlockedDay6.dayGateStatus).toBe('in_progress');
+    expect(unlockedDay6.todayDueReviews).toHaveLength(1);
+    expect(unlockedDay6.todayDueReviews[0].segment.startHalfHizb).toBe(1);
+    expect(unlockedDay6.todayDueReviews[0].stageDayNumber).toBe(2);
   });
 });
