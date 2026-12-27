@@ -27,11 +27,13 @@ import {
 import {
   buildContinuousSchedule,
   createDefaultContinuousPlan,
+  DAILY_REPEAT_OPTIONS,
   DAILY_UNIT_OPTIONS,
   getDailyUnitTimeProjection,
   getDayKey,
   getDueReviewSegmentsForDay,
   getSegmentForDayIndex,
+  getSpacedRepeatSchedule,
   HALF_HIZB_REPEAT_SCHEDULE,
   reconcileProgressLedger,
   recordHalfHizbRangeInPlan,
@@ -464,5 +466,46 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
       afterWeekMin: 105,
       afterMonthMin: 147,
     });
+  });
+
+  it('supports selectable daily repeat counts (2, 3, 4, 5) updating stations, projections, and 30-day totals', () => {
+    expect(DAILY_REPEAT_OPTIONS.map((o) => o.count)).toEqual([2, 3, 4, 5]);
+    const now = new Date(2026, 11, 27, 10, 0, 0);
+
+    // 3 repeats/day with Alafasy (13.3 -> 13 min/half-hizb): Day 1 = 39, Week 1 = 78, Month 1 = 104
+    const alafasy = getReciterById('alafasy');
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 3)).toEqual({
+      afterDayMin: 39,
+      afterWeekMin: 78,
+      afterMonthMin: 104,
+    });
+    // 5 repeats/day with Alafasy: Day 1 = 65, Week 1 = 104, Month 1 = 130
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 5)).toEqual({
+      afterDayMin: 65,
+      afterWeekMin: 104,
+      afterMonthMin: 130,
+    });
+
+    const plan5 = { ...createDefaultContinuousPlan(now), dayOneRepeats: 5 as const };
+    const sched5 = buildContinuousSchedule({
+      plan: plan5,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      reciterMinPerHalfHizb: alafasy.avgMinPerHalfHizb,
+      now,
+    });
+    expect(sched5.dayOneRepeats).toBe(5);
+    const repeatBadges = sched5.dailySlotTasks
+      .filter((t) => t.stageBadgeAr.startsWith('اليوم الأول'))
+      .map((t) => t.stageBadgeAr);
+    expect(repeatBadges).toEqual([
+      'اليوم الأول (1/5)',
+      'اليوم الأول (2/5)',
+      'اليوم الأول (3/5)',
+      'اليوم الأول (4/5)',
+      'اليوم الأول (5/5)',
+    ]);
+    expect(getSpacedRepeatSchedule(5).reduce((s, r) => s + r.listensRequired, 0)).toBe(10);
   });
 });

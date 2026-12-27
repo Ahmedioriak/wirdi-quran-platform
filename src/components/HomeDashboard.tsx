@@ -22,15 +22,18 @@ import type { DailyHalfHizbSpan } from '../data/quranMeta';
 import {
   advanceToNextHalfHizbDay,
   buildContinuousSchedule,
+  DAILY_REPEAT_OPTIONS,
   DAILY_UNIT_OPTIONS,
   DEFAULT_CONTINUOUS_PLAN,
   getAllPlanData,
   getDailyUnitTimeProjection,
   markDailySlotCompleted,
   resetPlanToBeginning,
+  setDailyRepeatCount,
   setDailyUnitPace,
   stepBackToPreviousHalfHizbDay,
   type ContinuousPlanConfig,
+  type DailyRepeatCount,
   type DailySlotId,
   type DailySlotTask,
 } from '../services/continuousPlan';
@@ -207,6 +210,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     onPlanMutated();
   };
 
+  const handleSelectRepeats = async (count: DailyRepeatCount) => {
+    setPlan(await setDailyRepeatCount(plan, count));
+    toast(count === 2 ? 'تم ضبط التكرار اليومي إلى مرتين (الأساسي).' : `تم ضبط التكرار اليومي إلى ${count} مرات.`);
+    onPlanMutated();
+  };
+
   const handlePlaySlot = async (task: DailySlotTask) => {
     onOpenMushafPage(task.startPage, task.listeningStyle === 'recall');
     await audioEngine.playHalfHizb(task.startHalfHizb, task.spanHalfHizbs);
@@ -265,6 +274,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <span className="whitespace-nowrap">{pageSpan(segment.startPage, segment.endPage)}</span>
                   <span className="mx-1.5 opacity-60">•</span>
                   <span className="whitespace-nowrap">{audioSnap.reciter.nameAr}</span>
+                  {schedule.dayOneRepeats >= 3 ? (
+                    <>
+                      <span className="mx-1.5 opacity-60">•</span>
+                      <span className="whitespace-nowrap">{schedule.dayOneRepeats} مرات يومياً</span>
+                    </>
+                  ) : null}
                 </p>
                 {schedule.continuationNoticeAr ? (
                   <p className="mt-2 rounded-xl bg-white/10 px-3 py-1.5 text-xs leading-relaxed text-on-ground">
@@ -640,15 +655,55 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </select>
           </div>
 
+          {/* Daily Repeat Count selector (2 baseline, or 3 / 4 / 5 times per day) */}
+          <div>
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <h3 className="text-sm font-medium">عدد التكرار في اليوم</h3>
+              <span className="tabular text-[11px] text-ink-2">
+                {schedule.dayOneRepeats + 5} استماعات للمقطع / شهر
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-2" role="group" aria-label="عدد التكرار في اليوم">
+              {DAILY_REPEAT_OPTIONS.map((opt) => {
+                const active = schedule.dayOneRepeats === opt.count;
+                return (
+                  <button
+                    key={opt.count}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => void handleSelectRepeats(opt.count)}
+                    className={cx(
+                      'tabular flex flex-col items-center justify-center rounded-2xl border px-2 py-2.5 text-center transition-colors',
+                      active
+                        ? 'border-primary bg-primary-soft text-primary-ink font-semibold'
+                        : 'border-line bg-surface text-ink hover:bg-canvas',
+                    )}
+                  >
+                    <span className="text-sm font-semibold">{opt.shortLabelAr}</span>
+                    <span className="mt-0.5 text-[10px] text-ink-2">
+                      {opt.count === 2 ? 'الأساسي' : `${opt.monthTotalListens}/شهر`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
             <div className="mb-2.5 flex items-baseline justify-between gap-2">
               <h3 className="text-sm font-medium">مقدار الورد اليومي</h3>
-              <span className="text-[11px] text-ink-2">حسب سرعة {audioSnap.reciter.nameAr.split(' ')[0]}</span>
+              <span className="text-[11px] text-ink-2">
+                حسب سرعة {audioSnap.reciter.nameAr.split(' ')[0]} ({schedule.dayOneRepeats}× يومياً)
+              </span>
             </div>
             <div className="card divide-y divide-line overflow-hidden" role="group" aria-label="مقدار الورد اليومي">
               {DAILY_UNIT_OPTIONS.map((opt) => {
                 const active = plan.dailyHalfHizbs === opt.spanHalfHizbs;
-                const proj = getDailyUnitTimeProjection(opt, audioSnap.reciter.avgMinPerHalfHizb);
+                const proj = getDailyUnitTimeProjection(
+                  opt,
+                  audioSnap.reciter.avgMinPerHalfHizb,
+                  schedule.dayOneRepeats,
+                );
                 return (
                   <button
                     key={opt.spanHalfHizbs}

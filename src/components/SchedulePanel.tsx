@@ -5,7 +5,7 @@ import {
   buildContinuousSchedule,
   DEFAULT_CONTINUOUS_PLAN,
   getAllPlanData,
-  HALF_HIZB_REPEAT_SCHEDULE,
+  getSpacedRepeatSchedule,
   markPeriodTaskCompleted,
   type ContinuousPlanConfig,
   type PeriodTaskItem,
@@ -243,7 +243,15 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
       {tab === 'method' ? (
         <>
           <section className="on-ground rounded-[1.75rem] bg-ground p-6 text-on-ground sm:p-8">
-            <h2 className="font-kufi text-2xl leading-snug font-semibold">سبع مرات على ثلاثين يوماً</h2>
+            <h2 className="font-kufi text-2xl leading-snug font-semibold">
+              {schedule.dayOneRepeats === 2
+                ? 'سبع مرات على ثلاثين يوماً'
+                : schedule.dayOneRepeats === 3
+                  ? 'ثماني مرات على ثلاثين يوماً'
+                  : schedule.dayOneRepeats === 4
+                    ? 'تسع مرات على ثلاثين يوماً'
+                    : 'عشر مرات على ثلاثين يوماً'}
+            </h2>
             <p className="mt-2 max-w-prose text-sm leading-loose text-on-ground-2">
               لا تُعِد المقطع عشرات المرات في يوم واحد، ولا تتركه بعد أول سماع. عُد إليه على فترات تتباعد، ولا تنتظر
               حفظه كاملاً لتنتقل إلى ما بعده.
@@ -251,7 +259,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
             {/* Real spacing: the gap between stops is the gap between days */}
             <ol className="relative mt-8 mb-2 h-16" aria-label="مواعيد الاستماع">
               <span aria-hidden="true" className="absolute inset-x-2 top-3 h-0.5 bg-white/25" />
-              {HALF_HIZB_REPEAT_SCHEDULE.map((s) => {
+              {getSpacedRepeatSchedule(schedule.dayOneRepeats).map((s) => {
                 const x = (Math.log(s.dayNumber) / Math.log(30)) * 92;
                 return (
                   <li key={s.dayNumber} className="absolute top-0 flex w-8 flex-col items-center" style={{ insetInlineStart: `${x}%` }}>
