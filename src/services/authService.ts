@@ -11,6 +11,7 @@ export interface AuthUserProfile {
 export interface AuthSnapshot {
   configured: boolean;
   loading: boolean;
+  googleEnabled: boolean;
   user: AuthUserProfile | null;
   syncing: boolean;
   lastCloudSyncAt: number | null;
@@ -78,12 +79,41 @@ class WirdiAuthAndCloudService {
   private state: AuthSnapshot = {
     configured: Boolean(SUPABASE_URL && SUPABASE_KEY),
     loading: Boolean(SUPABASE_URL && SUPABASE_KEY),
+    googleEnabled: false,
     user: null,
     syncing: false,
     lastCloudSyncAt: null,
     syncError: null,
     cloudRestoreRevision: 0,
   };
+
+  public getSupabaseCallbackUrl(): string {
+    return SUPABASE_URL ? `${SUPABASE_URL.replace(/\/$/, '')}/auth/v1/callback` : '';
+  }
+
+  public getSupabaseProvidersDashboardUrl(): string {
+    const match = /^https:\/\/([a-z0-9-]+)\.supabase\.co/i.exec(SUPABASE_URL);
+    return match ? `https://supabase.com/dashboard/project/${match[1]}/auth/providers` : 'https://supabase.com/dashboard';
+  }
+
+  public async checkGoogleProviderEnabled(): Promise<boolean> {
+    if (!SUPABASE_URL || !SUPABASE_KEY) return false;
+    try {
+      const res = await fetch(`${SUPABASE_URL.replace(/\/$/, '')}/auth/v1/settings`, {
+        headers: { apikey: SUPABASE_KEY },
+      });
+      if (!res.ok) return this.state.googleEnabled;
+      const json = (await res.json()) as { external?: { google?: boolean } };
+      const enabled = Boolean(json?.external?.google);
+      if (enabled !== this.state.googleEnabled) {
+        this.state = { ...this.state, googleEnabled: enabled };
+        this.emit();
+      }
+      return enabled;
+    } catch {
+      return this.state.googleEnabled;
+    }
+  }
 
   private emit() {
     const copy = { ...this.state };
@@ -114,9 +144,12 @@ class WirdiAuthAndCloudService {
     }
 
     try {
-      const { data } = await sb.auth.getSession();
+      const [{ data }, googleEnabled] = await Promise.all([
+        sb.auth.getSession(),
+        this.checkGoogleProviderEnabled(),
+      ]);
       const profile = toProfile(data.session?.user ?? null);
-      this.state = { ...this.state, loading: false, user: profile };
+      this.state = { ...this.state, loading: false, googleEnabled, user: profile };
       this.emit();
       if (profile) {
         await this.refreshProfileNameFromTable(profile.id);
@@ -221,12 +254,22 @@ class WirdiAuthAndCloudService {
   public async signInWithGoogle(): Promise<void> {
     const sb = getSupabase();
     if (!sb) throw new Error('خدمة الحسابات السحابية غير مفعّلة حالياً.');
+
+    // Always verify Google OAuth is enabled in Supabase BEFORE redirecting so the user never hits a raw 400 JSON page
+    const isGoogleEnabled = await this.checkGoogleProviderEnabled();
+    if (!isGoogleEnabled) {
+      throw new Error(
+        'تسجيل الدخول عبر Google غير مفعّل بعد في لوحة Supabase. فعّله من Authentication ← Providers ← Google (بإدخال Google Client ID وSecret) وسيعمل الزر تلقائياً — أو سجّل الآن بالاسم والبريد وكلمة المرور أعلاه.',
+      );
+    }
+
     const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
     const { data, error } = await sb.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo,
         queryParams: { prompt: 'select_account' },
+        skipBrowserRedirect: true,
       },
     });
     if (error) throw new Error(mapAuthErrorAr(error.message));
