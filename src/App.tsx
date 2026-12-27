@@ -645,6 +645,10 @@ export function App() {
                   refreshSignal={planRefreshSignal}
                   onPlanMutated={() => setPlanRefreshSignal((n) => n + 1)}
                   onOpenFullSchedule={() => selectTab('schedule')}
+                  onOpenProgressLedger={() => {
+                    setMainTab('more');
+                    setMoreTab('ledger');
+                  }}
                   onResumeFromMemory={handleResumeFromMemory}
                   onRestartFromBeginning={handleRestartFromBeginning}
                   onOpenDrivingMode={() => setDrivingModeOpen(true)}
@@ -681,6 +685,9 @@ export function App() {
                   audioSnap={audioSnap}
                   authSnap={authSnap}
                   onCloudRestored={handleCloudRestored}
+                  refreshSignal={planRefreshSignal}
+                  onPlanMutated={() => setPlanRefreshSignal((n) => n + 1)}
+                  onOpenMushafPage={(p) => openMushafAt(p)}
                   currentPage={currentPage}
                   reminder={settings.reminder}
                   onUpdateReminder={(next) => updateSettings((s) => ({ ...s, reminder: next }))}

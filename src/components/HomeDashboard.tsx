@@ -35,6 +35,7 @@ import {
   type DailySlotTask,
 } from '../services/continuousPlan';
 import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
+import { RECITERS } from '../data/reciters';
 import type { WirdiMemoryState } from '../services/memoryService';
 import {
   downloadDailyTasksIcs,
@@ -64,6 +65,7 @@ interface HomeDashboardProps {
   onRestartFromBeginning: () => void;
   onOpenDrivingMode: () => void;
   onOpenFullSchedule: () => void;
+  onOpenProgressLedger: () => void;
   refreshSignal: number;
   onPlanMutated: () => void;
 }
@@ -83,6 +85,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onRestartFromBeginning,
   onOpenDrivingMode,
   onOpenFullSchedule,
+  onOpenProgressLedger,
   refreshSignal,
   onPlanMutated,
 }) => {
@@ -116,8 +119,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         logs,
         liveSessionListenSec: audioSnap.unflushedListenSec,
         liveListeningPage: audioSnap.isPlaying ? audioSnap.pageNumber : undefined,
+        reciterMinPerHalfHizb: audioSnap.reciter.avgMinPerHalfHizb,
       }),
-    [plan, cards, logs, audioSnap.unflushedListenSec, audioSnap.isPlaying, audioSnap.pageNumber],
+    [
+      plan,
+      cards,
+      logs,
+      audioSnap.unflushedListenSec,
+      audioSnap.isPlaying,
+      audioSnap.pageNumber,
+      audioSnap.reciter.avgMinPerHalfHizb,
+    ],
   );
 
   const nextReminder = useMemo(
@@ -251,7 +263,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <p className="mt-1.5 text-sm leading-relaxed text-on-ground-2">
                   {plain(segment.surahRangeAr)}،{' '}
                   <span className="whitespace-nowrap">{pageSpan(segment.startPage, segment.endPage)}</span>
+                  <span className="mx-1.5 opacity-60">•</span>
+                  <span className="whitespace-nowrap">{audioSnap.reciter.nameAr}</span>
                 </p>
+                {schedule.continuationNoticeAr ? (
+                  <p className="mt-2 rounded-xl bg-white/10 px-3 py-1.5 text-xs leading-relaxed text-on-ground">
+                    {schedule.continuationNoticeAr}
+                  </p>
+                ) : null}
               </div>
               <Button
                 variant="glass"
@@ -594,15 +613,42 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         title="ضبط الورد"
       >
         <div className="space-y-6">
+          {/* Reciter selector directly inside Tune Wird — instantly updates all Day/Week/Month times */}
+          <div>
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <label htmlFor="tune-reciter-select" className="text-sm font-medium">
+                القارئ
+              </label>
+              <span className="tabular text-[11px] text-ink-2">
+                السرعة المتوسطة: ~{Math.round(audioSnap.reciter.avgMinPerHalfHizb)} د / نصف حزب
+              </span>
+            </div>
+            <select
+              id="tune-reciter-select"
+              value={audioSnap.reciter.id}
+              onChange={(e) => {
+                void audioEngine.switchReciter(e.target.value);
+                toast('تم تغيير القارئ وتحديث متوسط الأوقات تلقائياً.');
+              }}
+              className="field w-full"
+            >
+              {RECITERS.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.nameAr} (~{Math.round(r.avgMinPerHalfHizb)} د / نصف حزب)
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div>
             <div className="mb-2.5 flex items-baseline justify-between gap-2">
               <h3 className="text-sm font-medium">مقدار الورد اليومي</h3>
-              <span className="text-[11px] text-ink-2">المتوسط اليومي بالتكرار المتباعد</span>
+              <span className="text-[11px] text-ink-2">حسب سرعة {audioSnap.reciter.nameAr.split(' ')[0]}</span>
             </div>
             <div className="card divide-y divide-line overflow-hidden" role="group" aria-label="مقدار الورد اليومي">
               {DAILY_UNIT_OPTIONS.map((opt) => {
                 const active = plan.dailyHalfHizbs === opt.spanHalfHizbs;
-                const proj = getDailyUnitTimeProjection(opt);
+                const proj = getDailyUnitTimeProjection(opt, audioSnap.reciter.avgMinPerHalfHizb);
                 return (
                   <button
                     key={opt.spanHalfHizbs}
@@ -665,6 +711,26 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <StepBack className="size-5" />
               </IconButton>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-canvas px-4 py-3">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">سجل الإنجاز وضبط التقدم</div>
+              <p className="tabular mt-0.5 text-[11px] text-ink-2">
+                أكملت {schedule.ledger.completedInCycle.length}/120 نصف حزب
+                {schedule.ledger.isContiguous ? ' • متسلسل بلا فجوات ✓' : ` • ${schedule.ledger.gapHalfHizbs.length} فجوة`}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="tonal"
+              onClick={() => {
+                setTuneOpen(false);
+                onOpenProgressLedger();
+              }}
+            >
+              فتح السجل
+            </Button>
           </div>
 
           {confirmRestart ? (

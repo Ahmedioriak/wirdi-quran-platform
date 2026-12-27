@@ -19,6 +19,8 @@ export interface Reciter {
   everyAyahFolder: string;
   /** Bitrate label for transparency */
   bitrateLabel: string;
+  /** Live-measured average duration (minutes) for 1 Half-Hizb (~5 Madani pages) at 1x speed */
+  avgMinPerHalfHizb: number;
   /** Exact timing support capability */
   timingCapability: TimingCapability;
   timingLabelAr: string;
@@ -46,6 +48,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/mishary-alafasy/r1/',
     everyAyahFolder: 'Alafasy_128kbps',
     bitrateLabel: '128 kbps',
+    avgMinPerHalfHizb: 13.3,
     timingCapability: 'qdc_word_and_verse',
     timingLabelAr: 'توقيت موثق للآية والكلمة (114 سورة مختبرة)',
     sourceAttribution: 'QuranicAudio / Quran Foundation + MP3Quran + EveryAyah',
@@ -62,6 +65,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1/',
     everyAyahFolder: 'Abdurrahmaan_As-Sudais_192kbps',
     bitrateLabel: '192 kbps',
+    avgMinPerHalfHizb: 10.5,
     timingCapability: 'qdc_word_and_verse',
     timingLabelAr: 'توقيت موثق للآية والكلمة',
     sourceAttribution: 'QuranicAudio / Quran Foundation + MP3Quran + EveryAyah',
@@ -78,6 +82,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/saud-shuraim/r1/',
     everyAyahFolder: 'Saood_ash-Shuraym_128kbps',
     bitrateLabel: '128 kbps',
+    avgMinPerHalfHizb: 9.2,
     timingCapability: 'qdc_word_and_verse',
     timingLabelAr: 'توقيت موثق للآية والكلمة',
     sourceAttribution: 'QuranicAudio / Quran Foundation + MP3Quran + EveryAyah',
@@ -94,6 +99,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1/',
     everyAyahFolder: 'MaherAlMuaiqly128kbps',
     bitrateLabel: '128 kbps',
+    avgMinPerHalfHizb: 11.1,
     timingCapability: 'everyayah_verse_clips',
     timingLabelAr: 'مقاطع آية بآية دقيقة + سورة كاملة',
     sourceAttribution: 'MP3Quran + EveryAyah',
@@ -110,6 +116,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1/',
     everyAyahFolder: 'Yasser_Ad-Dussary_128kbps',
     bitrateLabel: '128 kbps',
+    avgMinPerHalfHizb: 12.8,
     timingCapability: 'everyayah_verse_clips',
     timingLabelAr: 'مقاطع آية بآية دقيقة + سورة كاملة',
     sourceAttribution: 'MP3Quran + EveryAyah',
@@ -126,6 +133,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r3/',
     everyAyahFolder: 'Abdul_Basit_Murattal_192kbps',
     bitrateLabel: '192 kbps',
+    avgMinPerHalfHizb: 15.3,
     timingCapability: 'qdc_word_and_verse',
     timingLabelAr: 'توقيت موثق للآية والكلمة',
     sourceAttribution: 'QuranicAudio / Quran Foundation + MP3Quran + EveryAyah',
@@ -142,6 +150,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r1/',
     everyAyahFolder: 'Husary_128kbps',
     bitrateLabel: '128 kbps',
+    avgMinPerHalfHizb: 21.0,
     timingCapability: 'qdc_word_and_verse',
     timingLabelAr: 'توقيت موثق للآية والكلمة',
     sourceAttribution: 'QuranicAudio / Quran Foundation + MP3Quran + EveryAyah',
@@ -158,6 +167,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/muhammad-minshawi/r1/',
     everyAyahFolder: 'Minshawy_Murattal_128kbps',
     bitrateLabel: '128 kbps',
+    avgMinPerHalfHizb: 14.5,
     timingCapability: 'qdc_word_and_verse',
     timingLabelAr: 'توقيت موثق للآية والكلمة',
     sourceAttribution: 'QuranicAudio / Quran Foundation + MP3Quran + EveryAyah',
@@ -174,6 +184,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/fares-abbad/r1/',
     everyAyahFolder: 'Fares_Abbad_64kbps',
     bitrateLabel: '64 kbps',
+    avgMinPerHalfHizb: 11.9,
     timingCapability: 'everyayah_verse_clips',
     timingLabelAr: 'مقاطع آية بآية دقيقة + سورة كاملة',
     sourceAttribution: 'MP3Quran + EveryAyah',
@@ -190,6 +201,7 @@ export const RECITERS: Reciter[] = [
     mp3QuranServer: 'https://cdn.mp3quran.net/audio/hani-rifai/r1/',
     everyAyahFolder: 'Hani_Rifai_192kbps',
     bitrateLabel: '192 kbps',
+    avgMinPerHalfHizb: 12.5,
     timingCapability: 'qdc_word_and_verse',
     timingLabelAr: 'توقيت موثق للآية والكلمة',
     sourceAttribution: 'QuranicAudio / Quran Foundation + MP3Quran + EveryAyah',

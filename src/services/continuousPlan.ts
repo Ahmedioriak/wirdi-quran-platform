@@ -73,11 +73,18 @@ export interface DailyUnitTimeProjection {
   afterMonthMin: number;
 }
 
-export function getDailyUnitTimeProjection(option: DailyUnitOption): DailyUnitTimeProjection {
+export function getDailyUnitTimeProjection(
+  option: DailyUnitOption,
+  reciterMinPerHalfHizb?: number,
+): DailyUnitTimeProjection {
+  const unitMin =
+    typeof reciterMinPerHalfHizb === 'number' && reciterMinPerHalfHizb > 0
+      ? Math.round(reciterMinPerHalfHizb * option.spanHalfHizbs)
+      : option.estimatedMinPerListen;
   return {
-    afterDayMin: option.estimatedMinPerListen * 2,
-    afterWeekMin: option.estimatedMinPerListen * 5,
-    afterMonthMin: option.estimatedMinPerListen * 7,
+    afterDayMin: unitMin * 2,
+    afterWeekMin: unitMin * 5,
+    afterMonthMin: unitMin * 7,
   };
 }
 
@@ -88,6 +95,28 @@ export function getDailyUnitOption(span: DailyHalfHizbSpan): DailyUnitOption {
 export type DailySlotId = 'after_fajr' | 'during_work' | 'after_dhuhr' | 'evening';
 export type ListeningStyleId = 'background' | 'focused' | 'recall';
 
+export interface CompletedHalfHizbEntry {
+  halfHizbNumber: number; // 1..120
+  khatmaCycle: number; // 1, 2, ...
+  completedOnDayKey: string; // "YYYY-MM-DD"
+  completedAt: number;
+  source: 'station' | 'audio' | 'manual';
+}
+
+export interface ProgressLedgerSummary {
+  currentKhatmaCycle: number;
+  allEntries: CompletedHalfHizbEntry[];
+  completedInCycle: number[];
+  completedToday: number[];
+  completedBeforeToday: number[];
+  nextHalfHizb: number; // 1..120 — exact next uncompleted half-hizb
+  highestCompleted: number;
+  gapHalfHizbs: number[]; // any skipped/uncompleted half-hizbs before highestCompleted
+  isContiguous: boolean;
+  percentComplete: number;
+  hasLedgerHistory: boolean;
+}
+
 export interface ContinuousPlanConfig {
   startDateKey: string;
   manualDayOffset: number;
@@ -95,6 +124,8 @@ export interface ContinuousPlanConfig {
   /** Daily pace chosen by user: 1 = نصف حزب, 2 = حزب, 3 = حزب ونصف, 4 = جزء */
   dailyHalfHizbs: DailyHalfHizbSpan;
   completedTaskIds: string[];
+  /** Internal authoritative completion ledger preventing skipped or repeated half-hizbs across pace changes */
+  completedHalfHizbs?: CompletedHalfHizbEntry[];
   updatedAt: number;
 }
 
@@ -119,8 +150,137 @@ export function createDefaultContinuousPlan(now = new Date()): ContinuousPlanCon
     startingHalfHizb: 1,
     dailyHalfHizbs: 1,
     completedTaskIds: [],
+    completedHalfHizbs: [],
     updatedAt: now.getTime(),
   };
+}
+
+/**
+ * Reconciles the internal completion ledger:
+ * - Deduplicates any repeated half-hizb entries
+ * - Finds the exact next uncompleted half-hizb (wrapping 120 -> 1 into Khatma +1)
+ * - Detects any skipped/missing half-hizb gaps so no error or lost page ever occurs
+ */
+export function reconcileProgressLedger(
+  rawEntries: CompletedHalfHizbEntry[] | undefined,
+  todayKey: string,
+): ProgressLedgerSummary {
+  const dedupMap = new Map<string, CompletedHalfHizbEntry>();
+  for (const e of rawEntries ?? []) {
+    if (!e || typeof e.halfHizbNumber !== 'number') continue;
+    const hh = Math.trunc(e.halfHizbNumber);
+    if (hh < 1 || hh > TOTAL_HALF_HIZBS) continue;
+    const cycle = Math.max(1, Math.trunc(e.khatmaCycle || 1));
+    const key = `${cycle}:${hh}`;
+    const existing = dedupMap.get(key);
+    if (!existing || e.completedOnDayKey < existing.completedOnDayKey) {
+      dedupMap.set(key, {
+        halfHizbNumber: hh,
+        khatmaCycle: cycle,
+        completedOnDayKey: e.completedOnDayKey || todayKey,
+        completedAt: e.completedAt || Date.now(),
+        source: e.source || 'station',
+      });
+    }
+  }
+
+  const allEntries = Array.from(dedupMap.values()).sort(
+    (a, b) => a.khatmaCycle - b.khatmaCycle || a.halfHizbNumber - b.halfHizbNumber,
+  );
+
+  let currentKhatmaCycle = 1;
+  for (const e of allEntries) {
+    if (e.khatmaCycle > currentKhatmaCycle) currentKhatmaCycle = e.khatmaCycle;
+  }
+
+  let cycleEntries = allEntries.filter((e) => e.khatmaCycle === currentKhatmaCycle);
+  if (cycleEntries.length >= TOTAL_HALF_HIZBS) {
+    currentKhatmaCycle += 1;
+    cycleEntries = [];
+  }
+
+  const completedSet = new Set(cycleEntries.map((e) => e.halfHizbNumber));
+  const completedInCycle = Array.from(completedSet).sort((a, b) => a - b);
+  const completedToday = cycleEntries
+    .filter((e) => e.completedOnDayKey === todayKey)
+    .map((e) => e.halfHizbNumber)
+    .sort((a, b) => a - b);
+  const completedBeforeToday = cycleEntries
+    .filter((e) => e.completedOnDayKey < todayKey)
+    .map((e) => e.halfHizbNumber)
+    .sort((a, b) => a - b);
+
+  let nextHalfHizb = 1;
+  while (nextHalfHizb <= TOTAL_HALF_HIZBS && completedSet.has(nextHalfHizb)) {
+    nextHalfHizb += 1;
+  }
+  if (nextHalfHizb > TOTAL_HALF_HIZBS) nextHalfHizb = 1;
+
+  const highestCompleted = completedInCycle.length ? completedInCycle[completedInCycle.length - 1] : 0;
+  const gapHalfHizbs: number[] = [];
+  for (let h = 1; h < highestCompleted; h++) {
+    if (!completedSet.has(h)) gapHalfHizbs.push(h);
+  }
+
+  return {
+    currentKhatmaCycle,
+    allEntries,
+    completedInCycle,
+    completedToday,
+    completedBeforeToday,
+    nextHalfHizb,
+    highestCompleted,
+    gapHalfHizbs,
+    isContiguous: gapHalfHizbs.length === 0,
+    percentComplete: Math.round((completedInCycle.length / TOTAL_HALF_HIZBS) * 100),
+    hasLedgerHistory: allEntries.length > 0,
+  };
+}
+
+/**
+ * Computes Spaced Repetition reviews due today directly from actual completed Half-Hizb ledger entries
+ * (Day 2, 4, 7, 14, 30), grouping contiguous completed ranges cleanly so pace changes never lose past reviews.
+ */
+function getLedgerDueReviewsForDay(
+  allEntries: CompletedHalfHizbEntry[],
+  todayKey: string,
+  dayIndex: number,
+): DueReviewSegment[] {
+  const stageMap: Array<{ offset: number; dayNumber: 2 | 4 | 7 | 14 | 30; label: string }> = [
+    { offset: 1, dayNumber: 2, label: 'مراجعة اليوم الثاني' },
+    { offset: 3, dayNumber: 4, label: 'مراجعة اليوم الرابع' },
+    { offset: 6, dayNumber: 7, label: 'مراجعة اليوم السابع' },
+    { offset: 13, dayNumber: 14, label: 'مراجعة اليوم الرابع عشر' },
+    { offset: 29, dayNumber: 30, label: 'مراجعة اليوم الثلاثين (الاستماع 7/7)' },
+  ];
+
+  const out: DueReviewSegment[] = [];
+  for (const st of stageMap) {
+    const matching = allEntries
+      .filter((e) => diffDaysBetweenKeys(e.completedOnDayKey, todayKey) === st.offset)
+      .map((e) => e.halfHizbNumber)
+      .sort((a, b) => a - b);
+    if (matching.length === 0) continue;
+
+    // Group into contiguous chunks (max 4 half-hizbs per segment)
+    let i = 0;
+    while (i < matching.length) {
+      const start = matching[i];
+      let len = 1;
+      while (len < 4 && i + len < matching.length && matching[i + len] === start + len) {
+        len += 1;
+      }
+      const segment = getHalfHizbRangeMeta(start, len as DailyHalfHizbSpan);
+      out.push({
+        segment,
+        startedDayIndex: Math.max(0, dayIndex - st.offset),
+        stageDayNumber: st.dayNumber,
+        stageLabelAr: st.label,
+      });
+      i += len;
+    }
+  }
+  return out;
 }
 
 export const DEFAULT_CONTINUOUS_PLAN: ContinuousPlanConfig = createDefaultContinuousPlan();
@@ -268,6 +428,10 @@ export interface ContinuousScheduleSummary {
   monthListenedMin: number;
   completedFull7ListenCount: number;
   streakDays: number;
+  ledger: ProgressLedgerSummary;
+  /** Helpful Arabic status line when continuing mid-day after switching daily pace (e.g. 5p -> Juz remaining 15p) */
+  continuationNoticeAr: string | null;
+  todayTargetSatisfiedByLedger: boolean;
 }
 
 export async function loadContinuousPlan(): Promise<ContinuousPlanConfig> {
@@ -300,6 +464,7 @@ export function buildContinuousSchedule(params: {
   logs: ReviewLogRecord[];
   liveSessionListenSec: number;
   liveListeningPage?: number;
+  reciterMinPerHalfHizb?: number;
   now?: Date;
 }): ContinuousScheduleSummary {
   const now = params.now ?? new Date();
@@ -310,16 +475,55 @@ export function buildContinuousSchedule(params: {
 
   const span = params.plan.dailyHalfHizbs;
   const unitOption = getDailyUnitOption(span);
-  const minPerListen = unitOption.estimatedMinPerListen;
+  const baseMinPerHalfHizb =
+    typeof params.reciterMinPerHalfHizb === 'number' && params.reciterMinPerHalfHizb > 0
+      ? params.reciterMinPerHalfHizb
+      : unitOption.estimatedMinPerListen / span;
 
   const elapsedCalendarDays = diffDaysBetweenKeys(params.plan.startDateKey, todayKey);
   const dayIndex = Math.max(0, elapsedCalendarDays + params.plan.manualDayOffset);
-  const { segment: todaySegment, khatmaCycle } = getSegmentForDayIndex(
-    dayIndex,
-    span,
-    params.plan.startingHalfHizb,
-  );
-  const todayDueReviews = getDueReviewSegmentsForDay(dayIndex, span, params.plan.startingHalfHizb);
+
+  const ledger = reconcileProgressLedger(params.plan.completedHalfHizbs, todayKey);
+
+  let todaySegment: SegmentRangeMeta;
+  let khatmaCycle: number;
+  let todayDueReviews: DueReviewSegment[];
+  let continuationNoticeAr: string | null = null;
+  let todayTargetSatisfiedByLedger = false;
+
+  if (ledger.hasLedgerHistory) {
+    khatmaCycle = ledger.currentKhatmaCycle;
+    const doneTodayCount = ledger.completedToday.length;
+    const remainingTodaySpan = Math.max(0, span - doneTodayCount);
+
+    if (remainingTodaySpan === 0 && doneTodayCount > 0) {
+      // User already completed >= today's chosen daily pace today!
+      todayTargetSatisfiedByLedger = true;
+      const firstDoneToday = ledger.completedToday[0];
+      const shownSpan = Math.max(1, Math.min(4, doneTodayCount)) as DailyHalfHizbSpan;
+      todaySegment = getHalfHizbRangeMeta(firstDoneToday, shownSpan);
+      continuationNoticeAr = `أكملت ${doneTodayCount} ${doneTodayCount === 1 ? 'نصف حزب' : doneTodayCount === 2 ? 'نصفي حزب' : 'أنصاف أحزاب'} اليوم — غداً تكمل تلقائياً من نصف حزب ${ledger.nextHalfHizb}.`;
+    } else if (doneTodayCount > 0 && remainingTodaySpan > 0) {
+      // Seamless mid-day continuation! E.g. completed 1 half-hizb (5p) -> switched to Juz (4) -> remaining 3 half-hizbs (15p)!
+      const clampedSpan = Math.min(remainingTodaySpan, TOTAL_HALF_HIZBS - ledger.nextHalfHizb + 1) as DailyHalfHizbSpan;
+      todaySegment = getHalfHizbRangeMeta(ledger.nextHalfHizb, Math.max(1, clampedSpan) as DailyHalfHizbSpan);
+      continuationNoticeAr = `أكملت اليوم ${doneTodayCount} ${doneTodayCount === 1 ? 'نصف حزب' : doneTodayCount === 2 ? 'نصفي حزب' : 'أنصاف أحزاب'} — تكمل الآن الباقي (${todaySegment.spanHalfHizbs} ${todaySegment.spanHalfHizbs === 1 ? 'نصف حزب' : todaySegment.spanHalfHizbs === 2 ? 'نصفي حزب' : 'أنصاف أحزاب'} • ص ${todaySegment.startPage}–${todaySegment.endPage}) لإتمام ${unitOption.labelAr}.`;
+    } else {
+      // Fresh day continuing right from the exact next uncompleted half-hizb after yesterday!
+      const clampedSpan = Math.min(span, TOTAL_HALF_HIZBS - ledger.nextHalfHizb + 1) as DailyHalfHizbSpan;
+      todaySegment = getHalfHizbRangeMeta(ledger.nextHalfHizb, Math.max(1, clampedSpan) as DailyHalfHizbSpan);
+    }
+
+    todayDueReviews = getLedgerDueReviewsForDay(ledger.allEntries, todayKey, dayIndex);
+  } else {
+    const segInfo = getSegmentForDayIndex(dayIndex, span, params.plan.startingHalfHizb);
+    todaySegment = segInfo.segment;
+    khatmaCycle = segInfo.khatmaCycle;
+    todayDueReviews = getDueReviewSegmentsForDay(dayIndex, span, params.plan.startingHalfHizb);
+  }
+
+  const minPerListen = Math.max(4, Math.round(baseMinPerHalfHizb * todaySegment.spanHalfHizbs));
+  const fullUnitMinPerListen = Math.max(4, Math.round(baseMinPerHalfHizb * span));
 
   const startOfDayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const startOfWeekMs = startOfDayMs - ((now.getDay() + 1) % 7) * 86_400_000;
@@ -362,7 +566,7 @@ export function buildContinuousSchedule(params: {
   // ---- 4 DAILY TIME SLOTS ----
   const dailySlotTasks: DailySlotTask[] = [];
 
-  const fajrId = `day:${dayIndex}:s${span}:fajr:hh${todaySegment.startHalfHizb}`;
+  const fajrId = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:fajr:hh${todaySegment.startHalfHizb}`;
   dailySlotTasks.push({
     id: fajrId,
     slotId: 'after_fajr',
@@ -372,16 +576,16 @@ export function buildContinuousSchedule(params: {
     listeningStyle: 'focused',
     listeningStyleAr: 'استماع مركّز مع القارئ',
     startHalfHizb: todaySegment.startHalfHizb,
-    spanHalfHizbs: span,
+    spanHalfHizbs: todaySegment.spanHalfHizbs,
     startPage: todaySegment.startPage,
     endPage: todaySegment.endPage,
     estimatedMin: minPerListen,
     ...getSegmentListeningToday(todaySegment.startPage, todaySegment.endPage, minPerListen),
-    completed: completedSet.has(fajrId),
+    completed: todayTargetSatisfiedByLedger || completedSet.has(fajrId),
     stageBadgeAr: 'اليوم الأول (1/2)',
   });
 
-  const workId = `day:${dayIndex}:s${span}:work:hh${todaySegment.startHalfHizb}`;
+  const workId = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:work:hh${todaySegment.startHalfHizb}`;
   dailySlotTasks.push({
     id: workId,
     slotId: 'during_work',
@@ -391,12 +595,12 @@ export function buildContinuousSchedule(params: {
     listeningStyle: 'background',
     listeningStyleAr: 'استماع خلفي أثناء العمل',
     startHalfHizb: todaySegment.startHalfHizb,
-    spanHalfHizbs: span,
+    spanHalfHizbs: todaySegment.spanHalfHizbs,
     startPage: todaySegment.startPage,
     endPage: todaySegment.endPage,
     estimatedMin: minPerListen,
     ...getSegmentListeningToday(todaySegment.startPage, todaySegment.endPage, minPerListen),
-    completed: completedSet.has(workId),
+    completed: todayTargetSatisfiedByLedger || completedSet.has(workId),
     stageBadgeAr: 'اليوم الأول (2/2)',
   });
 
@@ -405,7 +609,8 @@ export function buildContinuousSchedule(params: {
 
   if (dhuhrReviews.length > 0) {
     for (const rev of dhuhrReviews) {
-      const id = `day:${dayIndex}:s${span}:dhuhr:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
+      const revMin = Math.max(4, Math.round(baseMinPerHalfHizb * rev.segment.spanHalfHizbs));
+      const id = `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:dhuhr:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
       dailySlotTasks.push({
         id,
         slotId: 'after_dhuhr',
@@ -415,17 +620,17 @@ export function buildContinuousSchedule(params: {
         listeningStyle: 'focused',
         listeningStyleAr: 'استماع مركّز للمراجعة',
         startHalfHizb: rev.segment.startHalfHizb,
-        spanHalfHizbs: span,
+        spanHalfHizbs: rev.segment.spanHalfHizbs,
         startPage: rev.segment.startPage,
         endPage: rev.segment.endPage,
-        estimatedMin: minPerListen,
-        ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, minPerListen),
+        estimatedMin: revMin,
+        ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin),
         completed: completedSet.has(id),
         stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
       });
     }
   } else {
-    const dhuhrPrepId = `day:${dayIndex}:s${span}:dhuhr:prep`;
+    const dhuhrPrepId = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:dhuhr:prep`;
     dailySlotTasks.push({
       id: dhuhrPrepId,
       slotId: 'after_dhuhr',
@@ -435,7 +640,7 @@ export function buildContinuousSchedule(params: {
       listeningStyle: 'focused',
       listeningStyleAr: 'استماع مركّز (5 دقائق)',
       startHalfHizb: todaySegment.startHalfHizb,
-      spanHalfHizbs: span,
+      spanHalfHizbs: todaySegment.spanHalfHizbs,
       startPage: todaySegment.startPage,
       endPage: todaySegment.endPage,
       estimatedMin: 5,
@@ -447,7 +652,8 @@ export function buildContinuousSchedule(params: {
 
   if (eveningReviews.length > 0) {
     for (const rev of eveningReviews) {
-      const id = `day:${dayIndex}:s${span}:evening:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
+      const revMin = Math.max(4, Math.round(baseMinPerHalfHizb * rev.segment.spanHalfHizbs));
+      const id = `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:evening:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
       dailySlotTasks.push({
         id,
         slotId: 'evening',
@@ -457,18 +663,18 @@ export function buildContinuousSchedule(params: {
         listeningStyle: 'recall',
         listeningStyleAr: 'استرجاع: أوقف القارئ وأكمل الآية',
         startHalfHizb: rev.segment.startHalfHizb,
-        spanHalfHizbs: span,
+        spanHalfHizbs: rev.segment.spanHalfHizbs,
         startPage: rev.segment.startPage,
         endPage: rev.segment.endPage,
-        estimatedMin: minPerListen,
-        ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, minPerListen),
+        estimatedMin: revMin,
+        ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin),
         completed: completedSet.has(id),
         stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
       });
     }
   }
 
-  const eveningRecallId = `day:${dayIndex}:s${span}:evening:recall:hh${todaySegment.startHalfHizb}`;
+  const eveningRecallId = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:evening:recall:hh${todaySegment.startHalfHizb}`;
   dailySlotTasks.push({
     id: eveningRecallId,
     slotId: 'evening',
@@ -478,7 +684,7 @@ export function buildContinuousSchedule(params: {
     listeningStyle: 'recall',
     listeningStyleAr: 'استرجاع ذاتي (5 دقائق)',
     startHalfHizb: todaySegment.startHalfHizb,
-    spanHalfHizbs: span,
+    spanHalfHizbs: todaySegment.spanHalfHizbs,
     startPage: todaySegment.startPage,
     endPage: todaySegment.endPage,
     estimatedMin: 5,
@@ -491,9 +697,20 @@ export function buildContinuousSchedule(params: {
   const weeklyTable: WeeklyDayRow[] = Array.from({ length: 7 }, (_, offset) => {
     const dIdx = dayIndex + offset;
     const dateObj = new Date(now.getTime() + offset * 86_400_000);
-    const { segment } = getSegmentForDayIndex(dIdx, span, params.plan.startingHalfHizb);
-    const revs = getDueReviewSegmentsForDay(dIdx, span, params.plan.startingHalfHizb);
-    const estMin = 2 * minPerListen + revs.length * minPerListen + 5;
+    const segment =
+      offset === 0
+        ? todaySegment
+        : ledger.hasLedgerHistory
+          ? getHalfHizbRangeMeta(
+              ((((ledger.nextHalfHizb - 1 + (todayTargetSatisfiedByLedger ? (offset - 1) * span : todaySegment.spanHalfHizbs + (offset - 1) * span)) % TOTAL_HALF_HIZBS) + TOTAL_HALF_HIZBS) % TOTAL_HALF_HIZBS) + 1,
+              span,
+            )
+          : getSegmentForDayIndex(dIdx, span, params.plan.startingHalfHizb).segment;
+    const revs = offset === 0 ? todayDueReviews : getDueReviewSegmentsForDay(dIdx, span, params.plan.startingHalfHizb);
+    const estMin =
+      offset === 0
+        ? 2 * minPerListen + revs.reduce((s, r) => s + Math.round(baseMinPerHalfHizb * r.segment.spanHalfHizbs), 0) + 5
+        : 2 * fullUnitMinPerListen + revs.length * fullUnitMinPerListen + 5;
     return {
       dayIndex: dIdx,
       dayNameAr: dateObj.toLocaleDateString('ar-SA', { weekday: 'long' }),
@@ -604,7 +821,7 @@ export function buildContinuousSchedule(params: {
   const dailyRemainingMin = Math.max(0, Math.min(uncheckedTasksMin, dailyTotalMin - todayListenedMin));
   const dailyExtraMin = Math.max(0, todayListenedMin - dailyTotalMin);
   const weeklyRemainingMin = Math.max(0, weeklyTotalMin - weekListenedMin);
-  const monthlyTotalMin = 30 * (2 * minPerListen + 3 * minPerListen);
+  const monthlyTotalMin = 30 * (2 * fullUnitMinPerListen + 3 * fullUnitMinPerListen);
   const monthlyRemainingMin = Math.max(0, monthlyTotalMin - monthListenedMin);
 
   const dateLabelAr = now.toLocaleDateString('ar-SA', {
@@ -645,7 +862,9 @@ export function buildContinuousSchedule(params: {
     dateLabelAr,
     unitOption,
     khatmaCycle,
-    khatmaPercent: Math.round((todaySegment.endHalfHizb / TOTAL_HALF_HIZBS) * 100),
+    khatmaPercent: ledger.hasLedgerHistory
+      ? ledger.percentComplete
+      : Math.round((todaySegment.endHalfHizb / TOTAL_HALF_HIZBS) * 100),
     todaySegment,
     todayDueReviews,
     dailySlotTasks,
@@ -665,7 +884,112 @@ export function buildContinuousSchedule(params: {
     monthListenedMin,
     completedFull7ListenCount,
     streakDays,
+    ledger,
+    continuationNoticeAr,
+    todayTargetSatisfiedByLedger,
   };
+}
+
+/**
+ * Pure helper: records a contiguous range of half-hizbs into the completion ledger
+ * (used when completing today's new station or manually marking passages done).
+ */
+export function recordHalfHizbRangeInPlan(
+  plan: ContinuousPlanConfig,
+  startHalfHizb: number,
+  spanHalfHizbs: number,
+  source: CompletedHalfHizbEntry['source'] = 'station',
+  now = new Date(),
+): ContinuousPlanConfig {
+  const todayKey = getDayKey(now);
+  const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
+  const nextEntries = [...ledger.allEntries];
+  for (let offset = 0; offset < spanHalfHizbs; offset++) {
+    const hh = startHalfHizb + offset;
+    if (hh < 1 || hh > TOTAL_HALF_HIZBS) continue;
+    nextEntries.push({
+      halfHizbNumber: hh,
+      khatmaCycle: ledger.currentKhatmaCycle,
+      completedOnDayKey: todayKey,
+      completedAt: now.getTime(),
+      source,
+    });
+  }
+  const reconciled = reconcileProgressLedger(nextEntries, todayKey);
+  return {
+    ...plan,
+    completedHalfHizbs: reconciled.allEntries,
+    updatedAt: now.getTime(),
+  };
+}
+
+export async function toggleHalfHizbInLedger(
+  plan: ContinuousPlanConfig,
+  halfHizbNumber: number,
+  now = new Date(),
+): Promise<ContinuousPlanConfig> {
+  const todayKey = getDayKey(now);
+  const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
+  const exists = ledger.completedInCycle.includes(halfHizbNumber);
+  let nextEntries: CompletedHalfHizbEntry[];
+  if (exists) {
+    nextEntries = ledger.allEntries.filter(
+      (e) => !(e.khatmaCycle === ledger.currentKhatmaCycle && e.halfHizbNumber === halfHizbNumber),
+    );
+  } else {
+    nextEntries = [
+      ...ledger.allEntries,
+      {
+        halfHizbNumber,
+        khatmaCycle: ledger.currentKhatmaCycle,
+        completedOnDayKey: todayKey,
+        completedAt: now.getTime(),
+        source: 'manual',
+      },
+    ];
+  }
+  const reconciled = reconcileProgressLedger(nextEntries, todayKey);
+  const updated: ContinuousPlanConfig = {
+    ...plan,
+    completedHalfHizbs: reconciled.allEntries,
+    updatedAt: now.getTime(),
+  };
+  await saveContinuousPlan(updated);
+  return updated;
+}
+
+/**
+ * Automatically reconciles ledger gaps/duplicates and aligns the cursor so no mistake or skipped page remains.
+ */
+export async function autoReconcilePlanLedger(
+  plan: ContinuousPlanConfig,
+  fillGapsUpToHighest = false,
+  now = new Date(),
+): Promise<ContinuousPlanConfig> {
+  const todayKey = getDayKey(now);
+  const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
+  const nextEntries = [...ledger.allEntries];
+  if (fillGapsUpToHighest && ledger.gapHalfHizbs.length > 0) {
+    for (const gapHh of ledger.gapHalfHizbs) {
+      nextEntries.push({
+        halfHizbNumber: gapHh,
+        khatmaCycle: ledger.currentKhatmaCycle,
+        completedOnDayKey: todayKey,
+        completedAt: now.getTime(),
+        source: 'manual',
+      });
+    }
+  }
+  const reconciled = reconcileProgressLedger(nextEntries, todayKey);
+  const updated: ContinuousPlanConfig = {
+    ...plan,
+    completedHalfHizbs: reconciled.allEntries,
+    startingHalfHizb: 1,
+    manualDayOffset: 0,
+    updatedAt: now.getTime(),
+  };
+  await saveContinuousPlan(updated);
+  return updated;
 }
 
 export async function markDailySlotCompleted(
@@ -703,13 +1027,18 @@ export async function markDailySlotCompleted(
     reciterId,
   });
 
-  const updated: ContinuousPlanConfig = {
+  // Record today's new-segment half-hizbs into the authoritative completion ledger
+  let basePlan: ContinuousPlanConfig = {
     ...plan,
     completedTaskIds: Array.from(nextCompleted).slice(-400),
-    updatedAt: Date.now(),
+    updatedAt: now.getTime(),
   };
-  await saveContinuousPlan(updated);
-  return updated;
+  if (task.slotId === 'after_fajr' || task.slotId === 'during_work') {
+    basePlan = recordHalfHizbRangeInPlan(basePlan, task.startHalfHizb, task.spanHalfHizbs, 'station', now);
+  }
+
+  await saveContinuousPlan(basePlan);
+  return basePlan;
 }
 
 export async function markPeriodTaskCompleted(
@@ -768,6 +1097,7 @@ export async function resetPlanToBeginning(
     manualDayOffset: 0,
     startingHalfHizb: 1,
     completedTaskIds: clearCompletedTasks ? [] : plan.completedTaskIds,
+    completedHalfHizbs: clearCompletedTasks ? [] : plan.completedHalfHizbs,
     updatedAt: now.getTime(),
   };
   await saveContinuousPlan(updated);

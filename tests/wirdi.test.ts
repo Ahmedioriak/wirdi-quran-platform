@@ -29,9 +29,12 @@ import {
   createDefaultContinuousPlan,
   DAILY_UNIT_OPTIONS,
   getDailyUnitTimeProjection,
+  getDayKey,
   getDueReviewSegmentsForDay,
   getSegmentForDayIndex,
   HALF_HIZB_REPEAT_SCHEDULE,
+  reconcileProgressLedger,
+  recordHalfHizbRangeInPlan,
 } from '../src/services/continuousPlan';
 import {
   buildDailyTasksIcsCalendar,
@@ -382,5 +385,84 @@ describe('Real Audio Listening Minutes & Multi-Repeat Station Learning', () => {
     expect(afterThreeRepeats.dailyExtraMin).toBe(4); // 42 - 38 = 4 min extra reinforcement!
     expect(afterThreeRepeats.dailySlotTasks[0].listenedMinToday).toBe(42);
     expect(afterThreeRepeats.dailySlotTasks[0].listenPassesToday).toBe(3);
+  });
+});
+
+describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Speeds', () => {
+  it('continues the remaining 15 pages of Juz 1 mid-day when upgrading from نصف حزب to جزء, then continues at Hizb 3 the next day when switching back to حزب', () => {
+    const day1 = new Date(2026, 11, 27, 9, 0, 0);
+    const day2 = new Date(2026, 11, 28, 9, 0, 0);
+
+    // Day 1 morning: starts on نصف حزب (1) and completes Half-Hizb 1 (pages 2..7 — ~5 pages)
+    let plan = createDefaultContinuousPlan(day1);
+    plan = recordHalfHizbRangeInPlan(plan, 1, 1, 'station', day1);
+
+    // Same day: user upgrades pace to حزبين (جزء) (4 half-hizbs = 20 pages)
+    plan = { ...plan, dailyHalfHizbs: 4 };
+    const midDayUpgrade = buildContinuousSchedule({
+      plan,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      now: day1,
+    });
+    expect(midDayUpgrade.todaySegment.startHalfHizb).toBe(2);
+    expect(midDayUpgrade.todaySegment.endHalfHizb).toBe(4);
+    expect(midDayUpgrade.todaySegment.spanHalfHizbs).toBe(3);
+    expect(midDayUpgrade.todaySegment.startPage).toBe(7);
+    expect(midDayUpgrade.todaySegment.endPage).toBe(21);
+    expect(midDayUpgrade.continuationNoticeAr).toBeTruthy();
+
+    // User finishes the remaining 3 half-hizbs (2..4) on Day 1 -> full Juz 1 complete!
+    plan = recordHalfHizbRangeInPlan(plan, 2, 3, 'station', day1);
+
+    // Day 2: user switches back to حزب (2 half-hizbs = 10 pages)
+    plan = { ...plan, dailyHalfHizbs: 2 };
+    const day2Sched = buildContinuousSchedule({
+      plan,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      now: day2,
+    });
+    expect(day2Sched.todaySegment.startHalfHizb).toBe(5);
+    expect(day2Sched.todaySegment.endHalfHizb).toBe(6);
+    expect(day2Sched.todaySegment.spanHalfHizbs).toBe(2);
+    // Day 2 spaced review preserves the full Juz 1 completed on Day 1!
+    expect(day2Sched.todayDueReviews).toHaveLength(1);
+    expect(day2Sched.todayDueReviews[0].stageDayNumber).toBe(2);
+    expect(day2Sched.todayDueReviews[0].segment.startHalfHizb).toBe(1);
+    expect(day2Sched.todayDueReviews[0].segment.endHalfHizb).toBe(4);
+  });
+
+  it('detects skipped half-hizb gaps in the internal ledger and computes accurate per-reciter speed projections', () => {
+    const now = new Date(2026, 11, 27, 10, 0, 0);
+    const todayKey = getDayKey(now);
+    const summary = reconcileProgressLedger(
+      [
+        { halfHizbNumber: 1, khatmaCycle: 1, completedOnDayKey: todayKey, completedAt: now.getTime(), source: 'station' },
+        { halfHizbNumber: 2, khatmaCycle: 1, completedOnDayKey: todayKey, completedAt: now.getTime(), source: 'station' },
+        { halfHizbNumber: 2, khatmaCycle: 1, completedOnDayKey: todayKey, completedAt: now.getTime(), source: 'manual' }, // duplicate
+        { halfHizbNumber: 4, khatmaCycle: 1, completedOnDayKey: todayKey, completedAt: now.getTime(), source: 'manual' }, // skipped 3!
+      ],
+      todayKey,
+    );
+    expect(summary.completedInCycle).toEqual([1, 2, 4]);
+    expect(summary.isContiguous).toBe(false);
+    expect(summary.gapHalfHizbs).toEqual([3]);
+    expect(summary.nextHalfHizb).toBe(3);
+
+    const shuraim = getReciterById('shuraim');
+    const husary = getReciterById('husary');
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], shuraim.avgMinPerHalfHizb)).toEqual({
+      afterDayMin: 18,
+      afterWeekMin: 45,
+      afterMonthMin: 63,
+    });
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], husary.avgMinPerHalfHizb)).toEqual({
+      afterDayMin: 42,
+      afterWeekMin: 105,
+      afterMonthMin: 147,
+    });
   });
 });

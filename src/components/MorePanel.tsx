@@ -3,6 +3,7 @@ import {
   BellRing,
   Car,
   ChevronLeft,
+  ClipboardCheck,
   Download,
   Headphones,
   Info,
@@ -18,6 +19,7 @@ import { AboutPanel } from './AboutPanel';
 import { AccountPanel } from './AccountPanel';
 import { BackupPanel } from './BackupPanel';
 import { OfflinePanel } from './OfflinePanel';
+import { ProgressLedgerPanel } from './ProgressLedgerPanel';
 import { RecitersPanel } from './RecitersPanel';
 import { RemindersPanel } from './RemindersPanel';
 import { Section, Segmented, SwitchRow } from './ui';
@@ -25,7 +27,7 @@ import { welcomeAyahService } from '../services/welcomeAyahService';
 
 const VerifierPanel = React.lazy(() => import('./VerifierPanel').then((m) => ({ default: m.VerifierPanel })));
 
-export type MorePageId = 'account' | 'reciters' | 'offline' | 'reminders' | 'backup' | 'verifier' | 'about';
+export type MorePageId = 'account' | 'ledger' | 'reciters' | 'offline' | 'reminders' | 'backup' | 'verifier' | 'about';
 export type ThemeMode = 'light' | 'sepia' | 'dark';
 
 export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
@@ -36,6 +38,7 @@ export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
 
 export const MORE_TITLES: Record<MorePageId, string> = {
   account: 'الحساب والمزامنة السحابية',
+  ledger: 'سجل الإنجاز وضبط التقدم',
   reciters: 'القرّاء',
   offline: 'الاستماع دون إنترنت',
   reminders: 'التنبيهات',
@@ -53,6 +56,9 @@ interface MorePanelProps {
   audioSnap: AudioEngineSnapshot;
   authSnap: AuthSnapshot;
   onCloudRestored: () => void;
+  refreshSignal: number;
+  onPlanMutated: () => void;
+  onOpenMushafPage: (page: number) => void;
   currentPage: number;
   reminder: ReminderConfig;
   onUpdateReminder: (next: ReminderConfig) => void;
@@ -67,6 +73,9 @@ export const MorePanel: React.FC<MorePanelProps> = ({
   audioSnap,
   authSnap,
   onCloudRestored,
+  refreshSignal,
+  onPlanMutated,
+  onOpenMushafPage,
   currentPage,
   reminder,
   onUpdateReminder,
@@ -77,6 +86,13 @@ export const MorePanel: React.FC<MorePanelProps> = ({
     return (
       <div>
         {page === 'account' ? <AccountPanel authSnap={authSnap} onCloudRestored={onCloudRestored} /> : null}
+        {page === 'ledger' ? (
+          <ProgressLedgerPanel
+            refreshSignal={refreshSignal}
+            onPlanMutated={onPlanMutated}
+            onOpenMushafPage={onOpenMushafPage}
+          />
+        ) : null}
         {page === 'reciters' ? (
           <RecitersPanel
             activeReciterId={audioSnap.reciter.id}
@@ -154,6 +170,12 @@ export const MorePanel: React.FC<MorePanelProps> = ({
       </Section>
       <Section title="التطبيق">
         <ul className="card divide-y divide-line overflow-hidden">
+          {row(
+            'سجل الإنجاز وضبط التقدم',
+            'يعرض كل ما أكملته ويضبط الاستكمال بلا فجوات أو أخطاء',
+            <ClipboardCheck className="size-5" />,
+            () => onNavigate('ledger'),
+          )}
           {row('التنبيهات', reminder.enabled ? 'مفعّلة' : 'متوقفة', <BellRing className="size-5" />, () =>
             onNavigate('reminders'),
           )}

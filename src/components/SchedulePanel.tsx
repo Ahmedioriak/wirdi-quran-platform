@@ -52,8 +52,17 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
         logs,
         liveSessionListenSec: audioSnap.unflushedListenSec,
         liveListeningPage: audioSnap.isPlaying ? audioSnap.pageNumber : undefined,
+        reciterMinPerHalfHizb: audioSnap.reciter.avgMinPerHalfHizb,
       }),
-    [plan, cards, logs, audioSnap.unflushedListenSec, audioSnap.isPlaying, audioSnap.pageNumber],
+    [
+      plan,
+      cards,
+      logs,
+      audioSnap.unflushedListenSec,
+      audioSnap.isPlaying,
+      audioSnap.pageNumber,
+      audioSnap.reciter.avgMinPerHalfHizb,
+    ],
   );
 
   const handlePlayPeriod = async (t: PeriodTaskItem) => {
