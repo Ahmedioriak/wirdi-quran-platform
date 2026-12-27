@@ -305,6 +305,17 @@ class WirdiAuthAndCloudService {
     this.emit();
   }
 
+  public async sendPasswordReset(email: string): Promise<void> {
+    const sb = getSupabase();
+    if (!sb) throw new Error('خدمة الحسابات السحابية غير مفعّلة حالياً.');
+    const clean = email.trim().toLowerCase();
+    if (!clean.includes('@')) throw new Error('اكتب بريدك الإلكتروني أولاً لنرسل لك رابط استعادة كلمة المرور.');
+    const { error } = await sb.auth.resetPasswordForEmail(clean, {
+      redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+    });
+    if (error) throw new Error(mapAuthErrorAr(error.message));
+  }
+
   public async signOut(): Promise<void> {
     const sb = getSupabase();
     if (!sb) return;

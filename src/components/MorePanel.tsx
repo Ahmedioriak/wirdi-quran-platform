@@ -122,7 +122,7 @@ export const MorePanel: React.FC<MorePanelProps> = ({
             authSnap.user ? authSnap.user.fullName : 'تسجيل الدخول أو إنشاء حساب',
             authSnap.user
               ? `${authSnap.user.email} • مزامنة سحابية مفعّلة`
-              : 'احفظ تقدمك بالبريد أو Google لتستكمله على أي جهاز',
+              : 'احفظ تقدمك بحسابك لتستكمله على أي هاتف أو جهاز',
             <UserCircle2 className="size-5" />,
             () => onNavigate('account'),
           )}

@@ -99,6 +99,25 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({ authSnap, onCloudRes
     }
   };
 
+  const handleResetPassword = async () => {
+    setMsg(null);
+    setBusy(true);
+    try {
+      await authService.sendPasswordReset(email);
+      setMsg({
+        tone: 'ok',
+        text: 'أرسلنا رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني. افتح بريدك لإكمال التغيير.',
+      });
+    } catch (err) {
+      setMsg({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'تعذر إرسال رابط الاستعادة.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSaveName = async () => {
     setBusy(true);
     try {
@@ -363,52 +382,40 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({ authSnap, onCloudRes
               'تسجيل الدخول واستعادة تقدمي'
             )}
           </Button>
+
+          {mode === 'login' ? (
+            <div className="text-center">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleResetPassword()}
+                className="text-xs font-medium text-primary-ink hover:underline"
+              >
+                نسيت كلمة المرور؟
+              </button>
+            </div>
+          ) : null}
         </form>
 
-        <div className="flex items-center gap-3 text-xs text-ink-2">
-          <span className="h-px flex-1 bg-line" />
-          <span>أو</span>
-          <span className="h-px flex-1 bg-line" />
-        </div>
+        {authSnap.googleEnabled ? (
+          <>
+            <div className="flex items-center gap-3 text-xs text-ink-2">
+              <span className="h-px flex-1 bg-line" />
+              <span>أو</span>
+              <span className="h-px flex-1 bg-line" />
+            </div>
 
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full"
-          disabled={googleBusy}
-          icon={googleBusy ? <Loader className="size-4 animate-spin" /> : <GoogleIcon />}
-          onClick={() => void handleGoogle()}
-        >
-          {authSnap.googleEnabled ? 'المتابعة بحساب Google' : 'المتابعة بحساب Google (يحتاج تفعيل في Supabase)'}
-        </Button>
-
-        {!authSnap.googleEnabled ? (
-          <details className="rounded-xl bg-canvas p-3 text-xs leading-relaxed text-ink-2">
-            <summary className="cursor-pointer font-medium text-primary-ink">
-              كيف أفعّل تسجيل الدخول عبر Google خلال دقيقة؟
-            </summary>
-            <ol className="mt-2 list-decimal space-y-1.5 ps-4">
-              <li>
-                افتح{' '}
-                <a
-                  href={authService.getSupabaseProvidersDashboardUrl()}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-semibold text-primary-ink underline"
-                >
-                  لوحة مزودي الدخول في Supabase
-                </a>{' '}
-                وفعّل خيار <strong>Google</strong>.
-              </li>
-              <li>
-                من Google Cloud Console أنشئ <strong>OAuth Client ID (Web)</strong> وأضف رابط الاسترجاع:
-                <code dir="ltr" className="mt-1 block break-all rounded bg-surface px-2 py-1 text-[11px] text-ink">
-                  {authService.getSupabaseCallbackUrl()}
-                </code>
-              </li>
-              <li>الصق Client ID و Client Secret في Supabase واحفظ — سيعمل الزر تلقائياً فوراً.</li>
-            </ol>
-          </details>
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full"
+              disabled={googleBusy}
+              icon={googleBusy ? <Loader className="size-4 animate-spin" /> : <GoogleIcon />}
+              onClick={() => void handleGoogle()}
+            >
+              المتابعة بحساب Google
+            </Button>
+          </>
         ) : null}
       </div>
     </div>
