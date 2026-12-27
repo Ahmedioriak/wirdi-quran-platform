@@ -30,6 +30,7 @@ import {
   probeLocalAlafasyManifest,
 } from './localAudioLibrary';
 import { saveMemoryPatch } from './memoryService';
+import { recordRealAudioListening } from './spacedRepetition';
 
 export type PlaybackMode = 'surah' | 'ayah' | 'page' | 'range' | 'continuous';
 export type ConnectionStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'reconnecting' | 'offline' | 'error';
@@ -75,6 +76,10 @@ export interface AudioEngineSnapshot {
   isFromOfflineCache: boolean;
   localLibraryReady: boolean;
   listeningSecondsThisSession: number;
+  /** Real playback seconds accumulated since last IndexedDB flush (prevents double-counting) */
+  unflushedListenSec: number;
+  /** Increments every time real listening seconds are persisted to IndexedDB */
+  listenLogRevision: number;
   sleepTimerMode: 'off' | 'minutes' | 'end_of_surah';
   sleepTimerEndAt: number | null;
   sleepTimerRemainingSec: number;
@@ -98,6 +103,10 @@ class SmartQuranAudioEngine {
   private triedFallbackUrl = false;
   private resumeSeekTargetSec: number | null = null;
   private sleepIntervalId: ReturnType<typeof setInterval> | null = null;
+  private unflushedListenSec = 0;
+  private unflushedPage = 2;
+  private unflushedSurah = 2;
+  private flushingListenLog = false;
   private state: AudioEngineSnapshot;
 
   constructor() {
@@ -127,6 +136,8 @@ class SmartQuranAudioEngine {
       isFromOfflineCache: false,
       localLibraryReady: false,
       listeningSecondsThisSession: 0,
+      unflushedListenSec: 0,
+      listenLogRevision: 0,
       sleepTimerMode: 'off',
       sleepTimerEndAt: null,
       sleepTimerRemainingSec: 0,
@@ -284,6 +295,54 @@ class SmartQuranAudioEngine {
     this.resumeSeekTargetSec = saved.currentTimeSec || null;
     this.emit();
     return saved;
+  }
+
+  private async flushRealListeningLog(minThresholdSec = 3): Promise<void> {
+    if (this.flushingListenLog) return;
+    if (this.unflushedListenSec < minThresholdSec) return;
+
+    const secToFlush = Math.round(this.unflushedListenSec);
+    if (secToFlush < minThresholdSec) return;
+
+    const pageToLog = this.unflushedPage || this.state.pageNumber || 2;
+    const surahToLog = this.unflushedSurah || this.state.surahNumber || 2;
+    const reciterId = this.state.reciter.id;
+    const mode =
+      this.state.playbackMode === 'continuous'
+        ? 'background_listen'
+        : this.state.autoFollowMushaf
+          ? 'mushaf_follow'
+          : 'focused_listen';
+
+    this.flushingListenLog = true;
+    this.unflushedListenSec = Math.max(0, this.unflushedListenSec - secToFlush);
+    this.state = {
+      ...this.state,
+      unflushedListenSec: this.unflushedListenSec,
+    };
+    this.emit();
+
+    try {
+      await recordRealAudioListening({
+        pageNumber: pageToLog,
+        surahNumber: surahToLog,
+        durationSec: secToFlush,
+        reciterId,
+        mode,
+      });
+      this.state = {
+        ...this.state,
+        listenLogRevision: this.state.listenLogRevision + 1,
+      };
+      this.emit();
+    } catch {
+      // Restore unflushed seconds on transient IndexedDB error so nothing is lost
+      this.unflushedListenSec += secToFlush;
+      this.state = { ...this.state, unflushedListenSec: this.unflushedListenSec };
+      this.emit();
+    } finally {
+      this.flushingListenLog = false;
+    }
   }
 
   private persistState(force = false) {
@@ -974,6 +1033,21 @@ class SmartQuranAudioEngine {
       }
     }
 
+    if (deltaListen > 0) {
+      // If playback crossed into a new Mushaf page, flush the previous page's real seconds first
+      if (this.unflushedListenSec >= 3 && pageNumber !== this.unflushedPage) {
+        void this.flushRealListeningLog(3);
+      }
+      this.unflushedPage = pageNumber;
+      this.unflushedSurah = this.state.surahNumber;
+      this.unflushedListenSec += deltaListen;
+
+      // Auto-persist every 15 seconds of real listening so minutes survive refresh/close
+      if (this.unflushedListenSec >= 15) {
+        void this.flushRealListeningLog(15);
+      }
+    }
+
     this.state = {
       ...this.state,
       currentTimeSec: currentSec,
@@ -983,12 +1057,14 @@ class SmartQuranAudioEngine {
       ayahNumber,
       pageNumber,
       listeningSecondsThisSession: this.state.listeningSecondsThisSession + deltaListen,
+      unflushedListenSec: this.unflushedListenSec,
     };
     this.emit();
     this.persistState(false);
   };
 
   private async handleLocalSegmentComplete() {
+    void this.flushRealListeningLog(3);
     const { repeatCount, currentRepeatIteration } = this.state;
     if (this.localSegmentIndex + 1 < this.localSegmentQueue.length) {
       this.localSegmentIndex += 1;
@@ -1009,6 +1085,7 @@ class SmartQuranAudioEngine {
   }
 
   private handleEnded = async () => {
+    void this.flushRealListeningLog(3);
     if (this.state.sleepTimerMode === 'end_of_surah') {
       this.audio?.pause();
       this.state = {
@@ -1086,6 +1163,7 @@ class SmartQuranAudioEngine {
     this.state = { ...this.state, isPlaying: false, status: 'paused' };
     this.emit();
     this.updateMediaSession();
+    void this.flushRealListeningLog(3);
   };
 
   private handleWaiting = () => {
@@ -1150,6 +1228,7 @@ class SmartQuranAudioEngine {
   };
 
   private handleBeforeUnload = () => {
+    void this.flushRealListeningLog(3);
     this.persistState(true);
   };
 }

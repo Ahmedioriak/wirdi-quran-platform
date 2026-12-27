@@ -106,7 +106,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
   useEffect(() => {
     void reload();
-  }, [refreshSignal]);
+  }, [refreshSignal, audioSnap.listenLogRevision]);
 
   const schedule = useMemo(
     () =>
@@ -114,9 +114,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         plan,
         cards,
         logs,
-        liveSessionListenSec: audioSnap.listeningSecondsThisSession,
+        liveSessionListenSec: audioSnap.unflushedListenSec,
+        liveListeningPage: audioSnap.isPlaying ? audioSnap.pageNumber : undefined,
       }),
-    [plan, cards, logs, audioSnap.listeningSecondsThisSession],
+    [plan, cards, logs, audioSnap.unflushedListenSec, audioSnap.isPlaying, audioSnap.pageNumber],
   );
 
   const nextReminder = useMemo(
@@ -290,9 +291,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
             <div className="tabular mt-4 flex items-center justify-between gap-3 text-[13px] text-on-ground-2">
               <p>
-              {allDone
-                ? 'أتممت ورد اليوم كاملاً، تقبّل الله.'
-                : `أنجزت ${schedule.dailyCompletedCount} من ${total}، وبقي نحو ${formatDuration(schedule.dailyRemainingMin)}.`}
+                {allDone
+                  ? schedule.todayListenedMin > 0
+                    ? `أتممت ورد اليوم (${formatDuration(schedule.todayListenedMin)} استماع فعلي)، تقبّل الله.`
+                    : 'أتممت ورد اليوم كاملاً، تقبّل الله.'
+                  : schedule.todayListenedMin > 0
+                    ? schedule.dailyRemainingMin === 0
+                      ? `استمعت اليوم ${formatDuration(schedule.todayListenedMin)}${
+                          schedule.dailyExtraMin > 0
+                            ? ` (+${formatDuration(schedule.dailyExtraMin)} تثبيت إضافي)`
+                            : ' — أتممت وقت ورد اليوم'
+                        }.`
+                      : `استمعت اليوم ${formatDuration(schedule.todayListenedMin)}، وبقي نحو ${formatDuration(schedule.dailyRemainingMin)}.`
+                    : `أنجزت ${schedule.dailyCompletedCount} من ${total}، وبقي نحو ${formatDuration(schedule.dailyRemainingMin)}.`}
               </p>
               {schedule.streakDays > 0 ? (
                 <span className="inline-flex shrink-0 items-center gap-1 font-medium text-on-ground">
@@ -395,6 +406,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         </p>
                         <p className="tabular mt-0.5 text-xs text-ink-2">
                           {styleHint[task.listeningStyle]}، {formatDuration(task.estimatedMin)}
+                          {task.listenedMinToday > 0 ? (
+                            <span className="ms-1.5 font-medium text-primary-ink">
+                              •{' '}
+                              {task.listenPassesToday >= 2
+                                ? `سمعتها ${task.listenPassesToday}× (${formatDuration(task.listenedMinToday)})`
+                                : `استمعت ${formatDuration(task.listenedMinToday)}`}
+                            </span>
+                          ) : null}
                         </p>
                       </div>
                       <IconButton
@@ -531,12 +550,34 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <KhatmaStrip segment={segment} percent={schedule.khatmaPercent} />
             <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-3.5 text-[13px]">
               <div>
-                <dt className="text-ink-2">بقي هذا الأسبوع</dt>
-                <dd className="tabular mt-0.5 font-semibold">{formatDuration(schedule.weeklyRemainingMin)}</dd>
+                <dt className="text-ink-2">هذا الأسبوع</dt>
+                <dd className="tabular mt-0.5 font-semibold">
+                  {schedule.weekListenedMin > 0 ? (
+                    <>
+                      <span>استمعت {formatDuration(schedule.weekListenedMin)}</span>
+                      <span className="block text-xs font-normal text-ink-2">
+                        بقي {formatDuration(schedule.weeklyRemainingMin)}
+                      </span>
+                    </>
+                  ) : (
+                    <span>بقي {formatDuration(schedule.weeklyRemainingMin)}</span>
+                  )}
+                </dd>
               </div>
               <div>
-                <dt className="text-ink-2">بقي هذا الشهر</dt>
-                <dd className="tabular mt-0.5 font-semibold">{formatDuration(schedule.monthlyRemainingMin)}</dd>
+                <dt className="text-ink-2">هذا الشهر</dt>
+                <dd className="tabular mt-0.5 font-semibold">
+                  {schedule.monthListenedMin > 0 ? (
+                    <>
+                      <span>استمعت {formatDuration(schedule.monthListenedMin)}</span>
+                      <span className="block text-xs font-normal text-ink-2">
+                        بقي {formatDuration(schedule.monthlyRemainingMin)}
+                      </span>
+                    </>
+                  ) : (
+                    <span>بقي {formatDuration(schedule.monthlyRemainingMin)}</span>
+                  )}
+                </dd>
               </div>
             </dl>
           </div>

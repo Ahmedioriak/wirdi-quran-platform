@@ -243,6 +243,77 @@ export async function recordPageReview(params: {
   return updated;
 }
 
+/**
+ * Records REAL elapsed audio listening seconds automatically from the audio player.
+ * Unlike manual station checkboxes, this tracks every real minute played — including repeating
+ * the same passage 2× or 3× — and progressively strengthens SRS familiarity/mastery on that page.
+ */
+export async function recordRealAudioListening(params: {
+  pageNumber: number;
+  surahNumber: number;
+  durationSec: number;
+  reciterId: string;
+  mode?: StudyMode;
+}): Promise<SrsCardRecord | null> {
+  const cleanSec = Math.round(params.durationSec);
+  if (cleanSec < 3) return null;
+
+  const now = new Date();
+  const mode: StudyMode = params.mode ?? 'focused_listen';
+  const id = `page:${params.pageNumber}`;
+  const existing = (await db.srsCards.get(id)) ?? createInitialSrsCard(params.pageNumber, now);
+
+  // Determine how many real seconds the user has already listened to this page today
+  const startOfDayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const todayPageLogs = await db.reviewLogs
+    .where('timestamp')
+    .aboveOrEqual(startOfDayMs)
+    .filter((l) => l.pageNumber === params.pageNumber)
+    .toArray();
+  const prevSecToday = todayPageLogs.reduce((acc, l) => acc + l.durationSec, 0);
+  const nextSecToday = prevSecToday + cleanSec;
+
+  // Each ~120s (~1 full Mushaf page listen) strengthens familiarity and lowers weakScore;
+  // repeating the same page 2× or 3× yields progressively stronger retention credit.
+  const prevPasses = Math.floor(prevSecToday / 120);
+  const nextPasses = Math.floor(nextSecToday / 120);
+  const crossedNewPass = nextPasses > prevPasses;
+
+  let updatedCard: SrsCardRecord = existing;
+  if (crossedNewPass) {
+    // Repeated listening (>= 2 passes on the same page) upgrades effective depth to mushaf_follow
+    const effectiveMode: StudyMode = nextPasses >= 2 && mode === 'background_listen' ? 'focused_listen' : mode;
+    const effectiveGrade: RecallGrade = nextPasses >= 3 ? 'easy' : 'good';
+    updatedCard = computeNextReview(existing, effectiveMode, effectiveGrade, now);
+  } else {
+    // Still gently strengthen familiarity and update recency without inflating reviewCount
+    const gentleDrop = cleanSec >= 45 ? 2 : cleanSec >= 15 ? 1 : 0;
+    updatedCard = {
+      ...existing,
+      weakScore: Math.max(0, existing.weakScore - gentleDrop),
+      lastMode: existing.lastMode ?? mode,
+      updatedAt: now.getTime(),
+    };
+  }
+
+  const log: ReviewLogRecord = {
+    pageNumber: params.pageNumber,
+    surahNumber: params.surahNumber || updatedCard.surahNumber,
+    mode,
+    grade: nextPasses >= 3 ? 'easy' : 'good',
+    durationSec: cleanSec,
+    reciterId: params.reciterId,
+    timestamp: now.getTime(),
+  };
+
+  await db.transaction('rw', [db.srsCards, db.reviewLogs], async () => {
+    await db.srsCards.put(updatedCard);
+    await db.reviewLogs.add(log);
+  });
+
+  return updatedCard;
+}
+
 export interface PeriodStats {
   totalSessions: number;
   totalMinutes: number;

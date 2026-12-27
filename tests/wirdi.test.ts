@@ -335,3 +335,52 @@ describe('Mushaf verification honesty', () => {
     expect(wasComparedWithReference(verifyMushafPageData(page, null))).toBe(false);
   });
 });
+
+describe('Real Audio Listening Minutes & Multi-Repeat Station Learning', () => {
+  it('counts live & logged audio playback toward daily remaining minutes even without checking boxes and tracks 3× repeats', () => {
+    const now = new Date(2026, 11, 27, 15, 0, 0);
+    const plan = createDefaultContinuousPlan(now);
+
+    // 1) User plays 14 minutes of real audio on page 2 without checking any station checkbox
+    const afterOneListen = buildContinuousSchedule({
+      plan,
+      cards: [],
+      logs: [
+        {
+          pageNumber: 2,
+          surahNumber: 2,
+          mode: 'focused_listen',
+          grade: 'good',
+          durationSec: 14 * 60,
+          reciterId: 'alafasy',
+          timestamp: now.getTime() - 60_000,
+        },
+      ],
+      liveSessionListenSec: 0,
+      now,
+    });
+    expect(afterOneListen.dailyTotalMin).toBe(38);
+    expect(afterOneListen.todayListenedMin).toBe(14);
+    expect(afterOneListen.dailyRemainingMin).toBe(24); // 38 - 14 = 24 min remaining!
+    expect(afterOneListen.dailySlotTasks[0].listenedMinToday).toBe(14);
+    expect(afterOneListen.dailySlotTasks[0].listenPassesToday).toBe(1);
+
+    // 2) User repeats the SAME station 3 times (3 × 14 = 42 min total)
+    const afterThreeRepeats = buildContinuousSchedule({
+      plan,
+      cards: [],
+      logs: [
+        { pageNumber: 2, surahNumber: 2, mode: 'focused_listen', grade: 'good', durationSec: 14 * 60, reciterId: 'alafasy', timestamp: now.getTime() - 300_000 },
+        { pageNumber: 3, surahNumber: 2, mode: 'focused_listen', grade: 'good', durationSec: 14 * 60, reciterId: 'alafasy', timestamp: now.getTime() - 200_000 },
+        { pageNumber: 4, surahNumber: 2, mode: 'focused_listen', grade: 'easy', durationSec: 14 * 60, reciterId: 'alafasy', timestamp: now.getTime() - 100_000 },
+      ],
+      liveSessionListenSec: 0,
+      now,
+    });
+    expect(afterThreeRepeats.todayListenedMin).toBe(42);
+    expect(afterThreeRepeats.dailyRemainingMin).toBe(0);
+    expect(afterThreeRepeats.dailyExtraMin).toBe(4); // 42 - 38 = 4 min extra reinforcement!
+    expect(afterThreeRepeats.dailySlotTasks[0].listenedMinToday).toBe(42);
+    expect(afterThreeRepeats.dailySlotTasks[0].listenPassesToday).toBe(3);
+  });
+});

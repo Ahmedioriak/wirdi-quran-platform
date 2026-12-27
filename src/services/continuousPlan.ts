@@ -207,6 +207,10 @@ export interface DailySlotTask {
   startPage: number;
   endPage: number;
   estimatedMin: number;
+  /** Actual minutes listened on this station's pages today (including repeated listens 2×, 3×...) */
+  listenedMinToday: number;
+  /** Real completed listen passes on this station's pages today (0, 1, 2, 3...) */
+  listenPassesToday: number;
   completed: boolean;
   stageBadgeAr: string;
 }
@@ -252,6 +256,8 @@ export interface ContinuousScheduleSummary {
   monthlyTasks: PeriodTaskItem[];
   dailyTotalMin: number;
   dailyRemainingMin: number;
+  /** Bonus minutes listened today beyond today's planned target (e.g., repeating a station 2× or 3×) */
+  dailyExtraMin: number;
   dailyCompletedCount: number;
   weeklyTotalMin: number;
   weeklyRemainingMin: number;
@@ -293,6 +299,7 @@ export function buildContinuousSchedule(params: {
   cards: SrsCardRecord[];
   logs: ReviewLogRecord[];
   liveSessionListenSec: number;
+  liveListeningPage?: number;
   now?: Date;
 }): ContinuousScheduleSummary {
   const now = params.now ?? new Date();
@@ -318,17 +325,39 @@ export function buildContinuousSchedule(params: {
   const startOfWeekMs = startOfDayMs - ((now.getDay() + 1) % 7) * 86_400_000;
   const startOfMonthMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
 
-  let todaySec = Math.max(0, Math.round(params.liveSessionListenSec));
-  let weekSec = todaySec;
-  let monthSec = todaySec;
+  const liveSec = Math.max(0, Math.round(params.liveSessionListenSec));
+  let todaySec = liveSec;
+  let weekSec = liveSec;
+  let monthSec = liveSec;
+
+  // Track actual seconds listened per Mushaf page today so repeating a station 2× or 3× is measured accurately
+  const todaySecByPage = new Map<number, number>();
+  if (liveSec > 0 && params.liveListeningPage) {
+    todaySecByPage.set(params.liveListeningPage, liveSec);
+  }
   for (const l of params.logs) {
-    if (l.timestamp >= startOfDayMs) todaySec += l.durationSec;
+    if (l.timestamp >= startOfDayMs) {
+      todaySec += l.durationSec;
+      todaySecByPage.set(l.pageNumber, (todaySecByPage.get(l.pageNumber) ?? 0) + l.durationSec);
+    }
     if (l.timestamp >= startOfWeekMs) weekSec += l.durationSec;
     if (l.timestamp >= startOfMonthMs) monthSec += l.durationSec;
   }
   const todayListenedMin = Math.round(todaySec / 60);
   const weekListenedMin = Math.round(weekSec / 60);
   const monthListenedMin = Math.round(monthSec / 60);
+
+  const getSegmentListeningToday = (startPage: number, endPage: number, targetMin: number) => {
+    let sec = 0;
+    for (const [pg, s] of todaySecByPage.entries()) {
+      if (pg >= startPage && pg <= endPage) sec += s;
+    }
+    const mins = Math.round(sec / 60);
+    const fullPassSec = Math.max(60, targetMin * 60);
+    // Count completed listen passes: >= 80% of target counts as 1×, repeated cycles count as 2×, 3×...
+    const passes = sec >= fullPassSec * 0.8 ? Math.max(1, Math.floor((sec + fullPassSec * 0.2) / fullPassSec)) : 0;
+    return { listenedMinToday: mins, listenPassesToday: passes };
+  };
 
   // ---- 4 DAILY TIME SLOTS ----
   const dailySlotTasks: DailySlotTask[] = [];
@@ -347,6 +376,7 @@ export function buildContinuousSchedule(params: {
     startPage: todaySegment.startPage,
     endPage: todaySegment.endPage,
     estimatedMin: minPerListen,
+    ...getSegmentListeningToday(todaySegment.startPage, todaySegment.endPage, minPerListen),
     completed: completedSet.has(fajrId),
     stageBadgeAr: 'اليوم الأول (1/2)',
   });
@@ -365,6 +395,7 @@ export function buildContinuousSchedule(params: {
     startPage: todaySegment.startPage,
     endPage: todaySegment.endPage,
     estimatedMin: minPerListen,
+    ...getSegmentListeningToday(todaySegment.startPage, todaySegment.endPage, minPerListen),
     completed: completedSet.has(workId),
     stageBadgeAr: 'اليوم الأول (2/2)',
   });
@@ -388,6 +419,7 @@ export function buildContinuousSchedule(params: {
         startPage: rev.segment.startPage,
         endPage: rev.segment.endPage,
         estimatedMin: minPerListen,
+        ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, minPerListen),
         completed: completedSet.has(id),
         stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
       });
@@ -407,6 +439,7 @@ export function buildContinuousSchedule(params: {
       startPage: todaySegment.startPage,
       endPage: todaySegment.endPage,
       estimatedMin: 5,
+      ...getSegmentListeningToday(todaySegment.startPage, todaySegment.endPage, 5),
       completed: completedSet.has(dhuhrPrepId),
       stageBadgeAr: 'تهيئة المراجعة',
     });
@@ -428,6 +461,7 @@ export function buildContinuousSchedule(params: {
         startPage: rev.segment.startPage,
         endPage: rev.segment.endPage,
         estimatedMin: minPerListen,
+        ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, minPerListen),
         completed: completedSet.has(id),
         stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
       });
@@ -448,6 +482,7 @@ export function buildContinuousSchedule(params: {
     startPage: todaySegment.startPage,
     endPage: todaySegment.endPage,
     estimatedMin: 5,
+    ...getSegmentListeningToday(todaySegment.startPage, todaySegment.endPage, 5),
     completed: completedSet.has(eveningRecallId),
     stageBadgeAr: 'استرجاع يومي',
   });
@@ -563,7 +598,11 @@ export function buildContinuousSchedule(params: {
   ];
 
   const dailyTotalMin = dailySlotTasks.reduce((acc, t) => acc + t.estimatedMin, 0);
-  const dailyRemainingMin = dailySlotTasks.reduce((acc, t) => acc + (t.completed ? 0 : t.estimatedMin), 0);
+  const uncheckedTasksMin = dailySlotTasks.reduce((acc, t) => acc + (t.completed ? 0 : t.estimatedMin), 0);
+  // Real audio listening immediately counts toward today's remaining time even before checking boxes,
+  // and repeating the same station 2× or 3× counts as real listening + extra mastery minutes!
+  const dailyRemainingMin = Math.max(0, Math.min(uncheckedTasksMin, dailyTotalMin - todayListenedMin));
+  const dailyExtraMin = Math.max(0, todayListenedMin - dailyTotalMin);
   const weeklyRemainingMin = Math.max(0, weeklyTotalMin - weekListenedMin);
   const monthlyTotalMin = 30 * (2 * minPerListen + 3 * minPerListen);
   const monthlyRemainingMin = Math.max(0, monthlyTotalMin - monthListenedMin);
@@ -615,6 +654,7 @@ export function buildContinuousSchedule(params: {
     monthlyTasks,
     dailyTotalMin,
     dailyRemainingMin,
+    dailyExtraMin,
     dailyCompletedCount: dailySlotTasks.filter((t) => t.completed).length,
     weeklyTotalMin,
     weeklyRemainingMin,
@@ -641,11 +681,25 @@ export async function markDailySlotCompleted(
     focused: 'mushaf_follow',
     recall: 'active_recall',
   } as const;
+
+  // Avoid double-counting minutes if the user already listened to this station via the audio player today
+  const now = new Date();
+  const startOfDayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const alreadyLoggedSec = (
+    await db.reviewLogs
+      .where('timestamp')
+      .aboveOrEqual(startOfDayMs)
+      .filter((l) => l.pageNumber >= task.startPage && l.pageNumber <= task.endPage)
+      .toArray()
+  ).reduce((acc, l) => acc + l.durationSec, 0);
+  const targetSec = task.estimatedMin * 60;
+  const remainingCreditSec = alreadyLoggedSec >= targetSec ? 0 : targetSec - alreadyLoggedSec;
+
   await recordPageReview({
     pageNumber: task.startPage,
     mode: modeMap[task.listeningStyle],
     grade: 'good',
-    durationSec: task.estimatedMin * 60,
+    durationSec: remainingCreditSec,
     reciterId,
   });
 

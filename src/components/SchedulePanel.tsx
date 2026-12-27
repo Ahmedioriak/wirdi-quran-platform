@@ -42,7 +42,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
       setCards(d.cards);
       setLogs(d.logs);
     });
-  }, [refreshSignal]);
+  }, [refreshSignal, audioSnap.listenLogRevision]);
 
   const schedule = useMemo(
     () =>
@@ -50,9 +50,10 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
         plan,
         cards,
         logs,
-        liveSessionListenSec: audioSnap.listeningSecondsThisSession,
+        liveSessionListenSec: audioSnap.unflushedListenSec,
+        liveListeningPage: audioSnap.isPlaying ? audioSnap.pageNumber : undefined,
       }),
-    [plan, cards, logs, audioSnap.listeningSecondsThisSession],
+    [plan, cards, logs, audioSnap.unflushedListenSec, audioSnap.isPlaying, audioSnap.pageNumber],
   );
 
   const handlePlayPeriod = async (t: PeriodTaskItem) => {
