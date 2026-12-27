@@ -202,9 +202,32 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     await audioEngine.playHalfHizb(segment.startHalfHizb, segment.spanHalfHizbs);
   };
 
-  const handleRecallPause = () => {
-    audioEngine.pause();
-    onOpenMushafPage(audioSnap.pageNumber || segment.startPage, true);
+  const handleRecallMode = async () => {
+    onOpenMushafPage(segment.startPage, true);
+    await audioEngine.playHalfHizb(segment.startHalfHizb, segment.spanHalfHizbs, undefined, {
+      autoLoop: true,
+      listeningContext: 'recall',
+      labelAr: segment.shortCodeAr,
+    });
+    toast(`بدأ تكرار ورد اليوم (${segment.shortCodeAr}) في وضع الاسترجاع.`);
+  };
+
+  const handleWorkMode = async () => {
+    await audioEngine.playHalfHizb(segment.startHalfHizb, segment.spanHalfHizbs, undefined, {
+      autoLoop: true,
+      listeningContext: 'work',
+      labelAr: segment.shortCodeAr,
+    });
+    toast(`يعمل ورد اليوم (${segment.shortCodeAr}) فقط مع الإعادة التلقائية.`);
+  };
+
+  const handleDrivingMode = async () => {
+    onOpenDrivingMode();
+    await audioEngine.playHalfHizb(segment.startHalfHizb, segment.spanHalfHizbs, undefined, {
+      autoLoop: true,
+      listeningContext: 'driving',
+      labelAr: segment.shortCodeAr,
+    });
   };
 
   const handleSelectUnit = async (span: DailyHalfHizbSpan) => {
@@ -564,22 +587,27 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </section>
 
         {/* Ways to listen */}
-        <Section title="طرق الاستماع">
+        <Section title="طرق الاستماع" hint={`تكرّر ورد اليوم (${segment.shortCodeAr}) تلقائياً`}>
           <div className="grid grid-cols-3 gap-2.5">
             {[
               {
                 label: 'استرجاع',
-                hint: 'أخفِ النص وأكمل بنفسك',
+                hint: 'ورد اليوم مكرّراً مع إخفاء النص',
                 icon: <EyeOff className="size-5" />,
-                onClick: handleRecallPause,
+                onClick: () => void handleRecallMode(),
               },
               {
                 label: 'أثناء العمل',
-                hint: 'تلاوة متواصلة دون توقف',
+                hint: 'ورد اليوم فقط مع إعادة تلقائية',
                 icon: <Radio className="size-5" />,
-                onClick: () => void audioEngine.playSurah(segment.firstSurah, { mode: 'continuous' }),
+                onClick: () => void handleWorkMode(),
               },
-              { label: 'القيادة', hint: 'أزرار كبيرة بلا قراءة', icon: <Car className="size-5" />, onClick: onOpenDrivingMode },
+              {
+                label: 'القيادة',
+                hint: 'ورد اليوم مكرّراً بأزرار كبيرة',
+                icon: <Car className="size-5" />,
+                onClick: () => void handleDrivingMode(),
+              },
             ].map((m) => (
               <button
                 key={m.label}

@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { RECITERS } from '../data/reciters';
 import { TOTAL_PAGES } from '../data/quranMeta';
-import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
+import { audioEngine, formatWirdLoopStatusAr, type AudioEngineSnapshot } from '../services/audioEngine';
 import { arabicError, formatClock, surahName } from '../lib/format';
 import { Button, cx, IconButton, Notice, NumberField, Segmented, Sheet, Spinner, SwitchRow } from './ui';
 
@@ -116,6 +116,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
 
   const title = offerPage ? `تلاوة صفحة ${currentMushafPage}` : `سورة ${surahName(snapshot.surahNumber)}`;
   const pct = snapshot.durationSec > 0 ? (snapshot.currentTimeSec / snapshot.durationSec) * 100 : 0;
+  const wirdLoopText = formatWirdLoopStatusAr(snapshot);
 
   const togglePlay = () => {
     if (offerPage) void audioEngine.playPage(currentMushafPage);
@@ -135,6 +136,24 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           <p role="alert" className="border-b border-white/10 px-4 py-2 text-xs leading-relaxed text-accent">
             {errorText}
           </p>
+        ) : null}
+
+        {wirdLoopText ? (
+          <div className="tabular flex items-center justify-between gap-2 border-b border-white/10 bg-white/8 px-3.5 py-1.5 text-[11px] font-medium text-accent">
+            <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+              <Repeat className="size-3.5 shrink-0" />
+              <span className="truncate">{wirdLoopText}</span>
+            </span>
+            {snapshot.activeListeningContext ? (
+              <span className="shrink-0 rounded-full bg-white/12 px-2 py-0.5 text-[10px] text-on-ground">
+                {snapshot.activeListeningContext === 'recall'
+                  ? 'استرجاع'
+                  : snapshot.activeListeningContext === 'work'
+                    ? 'أثناء العمل'
+                    : 'القيادة'}
+              </span>
+            ) : null}
+          </div>
         ) : null}
 
         <div className="flex h-15 items-center gap-1 ps-2 pe-1">
@@ -236,6 +255,13 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               <BookOpen className="size-4" />
               الآية {snapshot.ayahNumber}، صفحة {snapshot.pageNumber}
             </button>
+
+            {wirdLoopText ? (
+              <p className="tabular mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 text-xs font-medium text-accent">
+                <Repeat className="size-3.5 shrink-0" />
+                {wirdLoopText}
+              </p>
+            ) : null}
 
             <div className="mt-3" dir="ltr">
               <Scrubber snapshot={snapshot} onDark />

@@ -977,7 +977,13 @@ export function buildContinuousSchedule(params: {
       : diffDaysBetweenKeys(params.plan.activeDayStartedOnKey || params.plan.startDateKey, todayKey) >= 1;
     if (isCarriedOver) {
       dayGateStatus = 'carried_over';
-      dayGateMessageAr = `ما زلت في مكانك لحين إتمام مهام هذا اليوم (بقي ${remainingTaskCount} ${remainingTaskCount === 1 ? 'محطة' : remainingTaskCount === 2 ? 'محطتان' : 'محطات'}) — لن تنتقل لليوم التالي حتى تكملها.`;
+      const remLabel =
+        remainingTaskCount === 1
+          ? 'بقيت محطة واحدة'
+          : remainingTaskCount === 2
+            ? 'بقيت محطتان'
+            : `بقي ${remainingTaskCount} محطات`;
+      dayGateMessageAr = `ما زلت في مكانك لحين إتمام مهام هذا اليوم (${remLabel}) — لن تنتقل لليوم التالي حتى تكملها.`;
     }
   }
 

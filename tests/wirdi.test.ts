@@ -17,6 +17,7 @@ import {
 } from '../src/data/quranMeta';
 import { verifyMushafPageData, wasComparedWithReference } from '../src/services/mushafVerifier';
 import { countAr, DAYS, formatDuration, plain, surahName } from '../src/lib/format';
+import { formatCompletedRoundsAr, formatWirdLoopStatusAr } from '../src/services/audioEngine';
 import {
   calculatePeriodStats,
   computeNextReview,
@@ -569,5 +570,39 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     expect(unlockedDay6.todayDueReviews).toHaveLength(1);
     expect(unlockedDay6.todayDueReviews[0].segment.startHalfHizb).toBe(1);
     expect(unlockedDay6.todayDueReviews[0].stageDayNumber).toBe(2);
+  });
+
+  it('formats daily Wird auto-loop round indicators in clear Arabic across rounds 1, 2, 3, and 4', () => {
+    expect(formatCompletedRoundsAr(0)).toBe('الجولة الأولى جارية');
+    expect(formatCompletedRoundsAr(1)).toBe('أكملت مرة واحدة');
+    expect(formatCompletedRoundsAr(2)).toBe('أكملت مرتين');
+    expect(formatCompletedRoundsAr(3)).toBe('أكملت 3 مرات');
+
+    expect(
+      formatWirdLoopStatusAr({
+        activeWirdLabelAr: 'نصف حزب 1',
+        repeatCount: 0,
+        currentRepeatIteration: 1,
+        completedSegmentRounds: 0,
+      }),
+    ).toBe('تكرار نصف حزب 1 • الجولة 1');
+
+    expect(
+      formatWirdLoopStatusAr({
+        activeWirdLabelAr: 'نصف حزب 1',
+        repeatCount: 0,
+        currentRepeatIteration: 2,
+        completedSegmentRounds: 1,
+      }),
+    ).toBe('يعيد نصف حزب 1 • الجولة 2 (أكملت مرة واحدة)');
+
+    expect(
+      formatWirdLoopStatusAr({
+        activeWirdLabelAr: 'حزب 1',
+        repeatCount: 0,
+        currentRepeatIteration: 3,
+        completedSegmentRounds: 2,
+      }),
+    ).toBe('يعيد حزب 1 • الجولة 3 (أكملت مرتين)');
   });
 });

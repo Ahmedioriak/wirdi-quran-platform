@@ -34,6 +34,29 @@ import { recordRealAudioListening } from './spacedRepetition';
 
 export type PlaybackMode = 'surah' | 'ayah' | 'page' | 'range' | 'continuous';
 export type ConnectionStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'reconnecting' | 'offline' | 'error';
+export type ListeningContextMode = 'recall' | 'work' | 'driving' | null;
+
+export function formatCompletedRoundsAr(count: number): string {
+  const n = Math.max(0, Math.trunc(count));
+  if (n === 0) return 'الجولة الأولى جارية';
+  if (n === 1) return 'أكملت مرة واحدة';
+  if (n === 2) return 'أكملت مرتين';
+  if (n <= 10) return `أكملت ${n} مرات`;
+  return `أكملت ${n} مرة`;
+}
+
+export function formatWirdLoopStatusAr(snapshot: Pick<
+  AudioEngineSnapshot,
+  'activeWirdLabelAr' | 'repeatCount' | 'currentRepeatIteration' | 'completedSegmentRounds'
+>): string | null {
+  if (!snapshot.activeWirdLabelAr) return null;
+  const looping = snapshot.repeatCount === 0 || snapshot.repeatCount > 1;
+  if (!looping && snapshot.completedSegmentRounds === 0) return null;
+  if (snapshot.completedSegmentRounds === 0) {
+    return `تكرار ${snapshot.activeWirdLabelAr} • الجولة ${snapshot.currentRepeatIteration}`;
+  }
+  return `يعيد ${snapshot.activeWirdLabelAr} • الجولة ${snapshot.currentRepeatIteration} (${formatCompletedRoundsAr(snapshot.completedSegmentRounds)})`;
+}
 
 export interface AyahQueueItem {
   surah: number;
@@ -83,6 +106,14 @@ export interface AudioEngineSnapshot {
   sleepTimerMode: 'off' | 'minutes' | 'end_of_surah';
   sleepTimerEndAt: number | null;
   sleepTimerRemainingSec: number;
+  /** Active planned daily Wird segment label when looping today's Hizb/Half-Hizb/Juz */
+  activeWirdLabelAr: string | null;
+  /** Listening mode that initiated segment playback (Recall / Work / Driving) */
+  activeListeningContext: ListeningContextMode;
+  /** Exact Half-Hizb range currently loaded so reciter switches keep the same Wird loop */
+  activeWirdHalfHizb: { startHalfHizb: number; spanHalfHizbs: DailyHalfHizbSpan } | null;
+  /** Number of full passes completed on the current segment in this session */
+  completedSegmentRounds: number;
 }
 
 type Listener = (snapshot: AudioEngineSnapshot) => void;
@@ -141,6 +172,10 @@ class SmartQuranAudioEngine {
       sleepTimerMode: 'off',
       sleepTimerEndAt: null,
       sleepTimerRemainingSec: 0,
+      activeWirdLabelAr: null,
+      activeListeningContext: null,
+      activeWirdHalfHizb: null,
+      completedSegmentRounds: 0,
     };
 
     if (typeof window !== 'undefined') {
@@ -566,6 +601,10 @@ class SmartQuranAudioEngine {
       queueIndex: 0,
       queueLength: 0,
       hasVerifiedSurahTimestamps: hasTimestamps,
+      activeWirdLabelAr: null,
+      activeListeningContext: null,
+      activeWirdHalfHizb: null,
+      completedSegmentRounds: 0,
     };
     this.emit();
     await this.loadAndPlaySource(targetUrl, seekSec);
@@ -638,6 +677,13 @@ class SmartQuranAudioEngine {
   /** Play an exact Ayah */
   public async playAyah(surahNumber: number, ayahNumber: number) {
     const page = getPageForAyah(surahNumber, ayahNumber);
+    this.state = {
+      ...this.state,
+      activeWirdLabelAr: null,
+      activeListeningContext: null,
+      activeWirdHalfHizb: null,
+      completedSegmentRounds: 0,
+    };
     await this.playAyahSequence(
       [{ surah: surahNumber, ayah: ayahNumber, verseKey: `${surahNumber}:${ayahNumber}`, page }],
       'ayah',
@@ -648,6 +694,13 @@ class SmartQuranAudioEngine {
   /** Play every Ayah on a specific Madani Mushaf page in exact order */
   public async playPage(pageNumber: number, startVerseKey?: string) {
     const items = getAyahKeysForPage(pageNumber).map((k) => ({ ...k, page: pageNumber }));
+    this.state = {
+      ...this.state,
+      activeWirdLabelAr: null,
+      activeListeningContext: null,
+      activeWirdHalfHizb: null,
+      completedSegmentRounds: 0,
+    };
     await this.playAyahSequence(items, 'page', { startPage: pageNumber, endPage: pageNumber }, startVerseKey);
   }
 
@@ -656,20 +709,48 @@ class SmartQuranAudioEngine {
     startHalfHizb: number,
     spanHalfHizbs: DailyHalfHizbSpan = 1,
     startVerseKey?: string,
+    options?: {
+      autoLoop?: boolean;
+      listeningContext?: ListeningContextMode;
+      labelAr?: string;
+      preserveLoopCounters?: boolean;
+    },
   ) {
     const meta = getHalfHizbRangeMeta(startHalfHizb, spanHalfHizbs);
     const items = getAyahKeysForHalfHizbRange(meta.startHalfHizb, spanHalfHizbs);
+    const prevRound = options?.preserveLoopCounters ? this.state.currentRepeatIteration : 1;
+    const prevCompleted = options?.preserveLoopCounters ? this.state.completedSegmentRounds : 0;
+
+    this.state = {
+      ...this.state,
+      repeatCount: options?.autoLoop ? 0 : this.state.repeatCount,
+      activeWirdLabelAr: options?.labelAr ?? meta.shortCodeAr,
+      activeListeningContext: options?.listeningContext ?? null,
+      activeWirdHalfHizb: { startHalfHizb: meta.startHalfHizb, spanHalfHizbs },
+      completedSegmentRounds: prevCompleted,
+    };
     await this.playAyahSequence(
       items,
       'range',
       { startPage: meta.startPage, endPage: meta.endPage },
       startVerseKey,
     );
+    if (options?.preserveLoopCounters && prevRound > 1) {
+      this.state = { ...this.state, currentRepeatIteration: prevRound };
+      this.emit();
+    }
   }
 
   /** Play a multi-page passage */
   public async playPageRange(startPage: number, endPage: number, startVerseKey?: string) {
     const items = getAyahKeysForPageRange(startPage, endPage);
+    this.state = {
+      ...this.state,
+      activeWirdLabelAr: null,
+      activeListeningContext: null,
+      activeWirdHalfHizb: null,
+      completedSegmentRounds: 0,
+    };
     await this.playAyahSequence(
       items,
       'range',
@@ -731,7 +812,21 @@ class SmartQuranAudioEngine {
     } else if (playbackMode === 'page') {
       await this.playPage(pageNumber, activeVerseKey ?? undefined);
     } else if (playbackMode === 'range') {
-      await this.playPageRange(rangeStartPage, rangeEndPage, activeVerseKey ?? undefined);
+      if (this.state.activeWirdHalfHizb) {
+        await this.playHalfHizb(
+          this.state.activeWirdHalfHizb.startHalfHizb,
+          this.state.activeWirdHalfHizb.spanHalfHizbs,
+          activeVerseKey ?? undefined,
+          {
+            autoLoop: this.state.repeatCount === 0,
+            listeningContext: this.state.activeListeningContext,
+            labelAr: this.state.activeWirdLabelAr ?? undefined,
+            preserveLoopCounters: true,
+          },
+        );
+      } else {
+        await this.playPageRange(rangeStartPage, rangeEndPage, activeVerseKey ?? undefined);
+      }
     }
 
     if (!wasPlaying) this.pause();
@@ -898,6 +993,10 @@ class SmartQuranAudioEngine {
       rangeEndPage: 7,
       queueIndex: 0,
       queueLength: 0,
+      activeWirdLabelAr: null,
+      activeListeningContext: null,
+      activeWirdHalfHizb: null,
+      completedSegmentRounds: 0,
     };
     this.emit();
     this.updateMediaSession();
@@ -1065,20 +1164,32 @@ class SmartQuranAudioEngine {
 
   private async handleLocalSegmentComplete() {
     void this.flushRealListeningLog(3);
-    const { repeatCount, currentRepeatIteration } = this.state;
+    const { repeatCount, currentRepeatIteration, completedSegmentRounds } = this.state;
     if (this.localSegmentIndex + 1 < this.localSegmentQueue.length) {
       this.localSegmentIndex += 1;
       await this.playCurrentLocalSegment();
       return;
     }
+    const nextCompleted = completedSegmentRounds + 1;
     if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
       this.localSegmentIndex = 0;
-      this.state = { ...this.state, currentRepeatIteration: currentRepeatIteration + 1 };
+      this.state = {
+        ...this.state,
+        currentRepeatIteration: currentRepeatIteration + 1,
+        completedSegmentRounds: nextCompleted,
+      };
+      this.emit();
       await this.playCurrentLocalSegment();
       return;
     }
     this.audio?.pause();
-    this.state = { ...this.state, isPlaying: false, status: 'paused', currentRepeatIteration: 1 };
+    this.state = {
+      ...this.state,
+      isPlaying: false,
+      status: 'paused',
+      currentRepeatIteration: 1,
+      completedSegmentRounds: nextCompleted,
+    };
     this.emit();
     this.updateMediaSession();
     this.persistState(true);
@@ -1118,13 +1229,25 @@ class SmartQuranAudioEngine {
         await this.playCurrentQueueItem();
         return;
       }
+      const nextCompleted = this.state.completedSegmentRounds + 1;
       if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
         this.queueIndex = 0;
-        this.state = { ...this.state, currentRepeatIteration: currentRepeatIteration + 1 };
+        this.state = {
+          ...this.state,
+          currentRepeatIteration: currentRepeatIteration + 1,
+          completedSegmentRounds: nextCompleted,
+        };
+        this.emit();
         await this.playCurrentQueueItem();
         return;
       }
-      this.state = { ...this.state, isPlaying: false, status: 'paused', currentRepeatIteration: 1 };
+      this.state = {
+        ...this.state,
+        isPlaying: false,
+        status: 'paused',
+        currentRepeatIteration: 1,
+        completedSegmentRounds: nextCompleted,
+      };
       this.emit();
       this.updateMediaSession();
       this.persistState(true);

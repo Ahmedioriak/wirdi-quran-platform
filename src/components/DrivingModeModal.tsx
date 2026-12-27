@@ -1,6 +1,10 @@
 import React, { useEffect, useRef } from 'react';
-import { Pause, Play, RotateCcw, SkipForward, X } from 'lucide-react';
-import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
+import { Pause, Play, Repeat, RotateCcw, SkipForward, X } from 'lucide-react';
+import {
+  audioEngine,
+  formatCompletedRoundsAr,
+  type AudioEngineSnapshot,
+} from '../services/audioEngine';
 import { countAr, MINUTES, surahName } from '../lib/format';
 
 interface DrivingModeModalProps {
@@ -42,6 +46,19 @@ export const DrivingModeModal: React.FC<DrivingModeModalProps> = ({ open, onClos
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
+            {snapshot.activeWirdLabelAr ? (
+              <div className="tabular mb-4 inline-flex flex-col items-center gap-1 rounded-2xl bg-white/10 px-4 py-2.5">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
+                  <Repeat className="size-4" />
+                  ورد اليوم: {snapshot.activeWirdLabelAr} • الجولة {snapshot.currentRepeatIteration}
+                </span>
+                <span className="text-xs text-on-ground-2">
+                  {snapshot.completedSegmentRounds === 0
+                    ? 'يعيد ورد اليوم تلقائياً بعد الانتهاء'
+                    : `${formatCompletedRoundsAr(snapshot.completedSegmentRounds)} — يعيد الورد الآن`}
+                </span>
+              </div>
+            ) : null}
             <p className="font-kufi text-5xl leading-tight font-semibold">{surahName(snapshot.surahNumber)}</p>
             <p className="tabular mt-3 text-xl text-on-ground-2">الآية {snapshot.ayahNumber}</p>
             {snapshot.sleepTimerMode !== 'off' ? (
