@@ -150,7 +150,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     if (normalizedReminder.soundEnabled) playGentleReminderChime();
     if (perm === 'granted') {
       sendLocalNotification(
-        'تنبيهات وِردي مفعّلة',
+        'تنبيهات يُسر مفعّلة',
         TASK_SLOT_ORDER.map(
           (id) => `${SMART_DEFAULT_TASK_TIMES[id].labelAr} ${formatTime12hAr(normalizedReminder.taskSlots[id].time)}`,
         ).join('، '),

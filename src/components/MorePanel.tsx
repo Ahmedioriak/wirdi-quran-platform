@@ -20,7 +20,8 @@ import { BackupPanel } from './BackupPanel';
 import { OfflinePanel } from './OfflinePanel';
 import { RecitersPanel } from './RecitersPanel';
 import { RemindersPanel } from './RemindersPanel';
-import { Section, Segmented } from './ui';
+import { Section, Segmented, SwitchRow } from './ui';
+import { welcomeAyahService } from '../services/welcomeAyahService';
 
 const VerifierPanel = React.lazy(() => import('./VerifierPanel').then((m) => ({ default: m.VerifierPanel })));
 
@@ -70,6 +71,8 @@ export const MorePanel: React.FC<MorePanelProps> = ({
   reminder,
   onUpdateReminder,
 }) => {
+  const [welcomeEnabled, setWelcomeEnabled] = React.useState(() => welcomeAyahService.getSnapshot().enabled);
+
   if (page) {
     return (
       <div>
@@ -135,6 +138,18 @@ export const MorePanel: React.FC<MorePanelProps> = ({
             onNavigate('offline'),
           )}
           {row('وضع القيادة', 'أزرار كبيرة بلا قراءة', <Car className="size-5" />, onOpenDrivingMode)}
+          <li className="px-4 py-1">
+            <SwitchRow
+              title="آية الافتتاح عند الدخول"
+              hint="﴿وَلَقَدْ يَسَّرْنَا الْقُرْآنَ لِلذِّكْرِ فَهَلْ مِن مُّدَّكِرٍ﴾ — القمر: ١٧"
+              checked={welcomeEnabled}
+              onChange={(v) => {
+                setWelcomeEnabled(v);
+                welcomeAyahService.setEnabled(v);
+                if (v) void welcomeAyahService.replay();
+              }}
+            />
+          </li>
         </ul>
       </Section>
       <Section title="التطبيق">

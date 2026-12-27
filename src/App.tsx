@@ -13,11 +13,18 @@ import {
   Sun,
   SunMedium,
   UserCircle2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { db, getKV, setKV, type UserSettingsRecord } from './db/wirdiDb';
 import { audioEngine, type AudioEngineSnapshot } from './services/audioEngine';
 import { authService, type AuthSnapshot } from './services/authService';
+import {
+  WELCOME_AYAH,
+  welcomeAyahService,
+  type WelcomeAyahSnapshot,
+} from './services/welcomeAyahService';
 import {
   DEFAULT_REMINDER_CONFIG,
   getDueTaskReminders,
@@ -60,7 +67,7 @@ type MainTabId = 'home' | 'mushaf' | 'schedule' | 'review' | 'more';
 const THEME_CHROME: Record<ThemeMode, string> = { light: '#f1f5f3', sepia: '#ebdfc6', dark: '#0b1a19' };
 
 const TAB_TITLES: Record<MainTabId, string> = {
-  home: 'وِردي',
+  home: 'يُسر',
   mushaf: 'المصحف',
   schedule: 'الخطة',
   review: 'المراجعة',
@@ -101,6 +108,7 @@ export function App() {
   const [currentPage, setCurrentPage] = useState<number>(initialMemory.lastPage || 2);
   const [audioSnap, setAudioSnap] = useState<AudioEngineSnapshot>(() => audioEngine.getSnapshot());
   const [authSnap, setAuthSnap] = useState<AuthSnapshot>(() => authService.getSnapshot());
+  const [welcomeSnap, setWelcomeSnap] = useState<WelcomeAyahSnapshot>(() => welcomeAyahService.getSnapshot());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readThemeSync());
   const [settings, setSettings] = useState<UserSettingsRecord>(() => ({
     ...DEFAULT_SETTINGS,
@@ -123,7 +131,7 @@ export function App() {
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    document.title = mainTab === 'home' ? 'وِردي' : `${TAB_TITLES[mainTab]} | وِردي`;
+    document.title = mainTab === 'home' ? 'يُسر' : `${TAB_TITLES[mainTab]} | يُسر`;
   }, [mainTab, moreTab]);
 
   const changePageWithMemory = useCallback((page: number) => {
@@ -195,6 +203,13 @@ export function App() {
     return unsub;
   }, []);
 
+  // Play Surah Al-Qamar 54:17 softly in the background upon entering Yusr
+  useEffect(() => {
+    const unsubWelcome = welcomeAyahService.subscribe((snap) => setWelcomeSnap(snap));
+    void welcomeAyahService.triggerOnAppEnter();
+    return unsubWelcome;
+  }, []);
+
   // Initialize Supabase Auth session + subscribe to cloud sync state
   useEffect(() => {
     const unsubAuth = authService.subscribe((snap) => setAuthSnap(snap));
@@ -261,7 +276,7 @@ export function App() {
       const dueTasks = getDueTaskReminders(normalized, schedule.dailySlotTasks, new Date());
       if (dueTasks.length > 0) {
         const firstDue = dueTasks[0];
-        const title = `تنبيه وِردي — ${firstDue.task.slotLabelAr} (${firstDue.formattedTimeAr})`;
+        const title = `تنبيه يُسر — ${firstDue.task.slotLabelAr} (${firstDue.formattedTimeAr})`;
         const body = `${firstDue.task.title} • ص ${firstDue.task.startPage}–${firstDue.task.endPage}`;
         setReminderBanner({ message: `${firstDue.task.slotLabelAr}: ${firstDue.task.title}`, task: firstDue.task });
         sendLocalNotification(title, body, `wirdi-slot-${firstDue.task.slotId}`);
@@ -406,8 +421,8 @@ export function App() {
       {!settings.focusMode ? (
         <aside className="fixed inset-y-0 start-0 z-30 hidden w-60 flex-col border-e border-line bg-surface px-3 py-5 lg:flex">
           <div className="flex items-center gap-3 px-2">
-            <img src="/logo.png" alt="" width={40} height={40} className="size-10 rounded-xl" />
-            <span className="font-kufi text-2xl font-semibold">وِردي</span>
+            <img src="/logo.png" alt="شعار يُسر" width={40} height={40} className="size-10 rounded-xl" />
+            <span className="font-kufi text-2xl font-semibold">يُسر</span>
           </div>
           <nav aria-label="التنقل الرئيسي" className="mt-7 space-y-1">
             {navTabs.map((tab) => {
@@ -461,9 +476,9 @@ export function App() {
             <div className="mx-auto flex h-14 max-w-5xl items-center gap-1 ps-4 pe-2 sm:px-6 lg:h-20 lg:px-8">
               {mainTab === 'home' ? (
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <img src="/logo.png" alt="" width={34} height={34} className="size-8.5 rounded-[10px] lg:hidden" />
+                  <img src="/logo.png" alt="شعار يُسر" width={34} height={34} className="size-8.5 rounded-[10px] lg:hidden" />
                   <span className="min-w-0">
-                    <span className="font-kufi block text-xl leading-none font-semibold lg:hidden">وِردي</span>
+                    <span className="font-kufi block text-xl leading-none font-semibold lg:hidden">يُسر</span>
                     <span className="mt-1 block truncate text-xs text-ink-2 lg:mt-0 lg:text-[15px]">{hijriDate()}</span>
                   </span>
                 </div>
@@ -511,6 +526,46 @@ export function App() {
               : 'max-w-5xl px-4 pt-1 pb-8 sm:px-6 lg:px-8',
           )}
         >
+          {!isMushafActive && welcomeSnap.visible ? (
+            <div
+              role="status"
+              className="mb-4 flex items-center gap-2.5 rounded-2xl border border-line bg-primary-soft/80 py-2 ps-3.5 pe-1.5 text-primary-ink"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  welcomeSnap.status === 'playing'
+                    ? welcomeAyahService.stop(false)
+                    : void welcomeAyahService.replay()
+                }
+                aria-label={welcomeSnap.status === 'playing' ? 'إيقاف آية الافتتاح' : 'تشغيل آية الافتتاح'}
+                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary"
+              >
+                {welcomeSnap.status === 'playing' ? (
+                  <Volume2 className="size-4 animate-pulse" />
+                ) : (
+                  <Volume2 className="size-4" />
+                )}
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="font-uthmani text-sm leading-relaxed text-ink">
+                  ﴿{WELCOME_AYAH.textAr}﴾
+                </p>
+                <p className="text-[11px] text-ink-2">
+                  {WELCOME_AYAH.referenceAr}
+                  {welcomeSnap.status === 'waiting_gesture'
+                    ? ' • المس أي مكان للاستماع'
+                    : welcomeSnap.status === 'playing'
+                      ? ' • يُتلى الآن'
+                      : ''}
+                </p>
+              </div>
+              <IconButton label="إغلاق آية الافتتاح" onClick={() => welcomeAyahService.stop(true)}>
+                <VolumeX className="size-4" />
+              </IconButton>
+            </div>
+          ) : null}
+
           {!isMushafActive && reminderBanner ? (
             <div role="status" className="mb-4 flex items-center gap-2 rounded-2xl bg-accent-soft py-1.5 ps-4 pe-1">
               <Bell className="size-5 shrink-0 text-accent-ink" />

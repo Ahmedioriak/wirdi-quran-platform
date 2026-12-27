@@ -39,6 +39,6 @@
     }
   ],
   "rewrites": [
-    { "source": "/((?!assets/|audio/|icon\\.svg|logo\\.png|apple-touch-icon\\.png|pwa-192x192\\.png|pwa-512x512\\.png|favicon-32x32\\.png|manifest\\.webmanifest|sw\\.js|workbox-).*)", "destination": "/index.html" }
+    { "source": "/((?!assets/|audio/|icon\\.svg|logo\\.png|brand-lockup\\.png|apple-touch-icon\\.png|pwa-192x192\\.png|pwa-512x512\\.png|favicon-32x32\\.png|manifest\\.webmanifest|sw\\.js|workbox-).*)", "destination": "/index.html" }
   ]
 }

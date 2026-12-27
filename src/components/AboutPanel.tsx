@@ -14,7 +14,7 @@ const A: React.FC<{ href: string; children: React.ReactNode }> = ({ href, childr
 
 export const AboutPanel: React.FC = () => (
   <div className="mx-auto max-w-3xl">
-    <Section title="مصادر وِردي وتراخيصه">
+    <Section title="مصادر يُسر وتراخيصه">
       <dl className="card divide-y divide-line text-sm leading-relaxed">
         <div className="p-4">
           <dt className="font-semibold">النص القرآني ورسم مصحف المدينة</dt>

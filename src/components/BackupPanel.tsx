@@ -45,7 +45,7 @@ export const BackupPanel: React.FC = () => {
         `استعدت تقدمك. الصفحات المراجعة: ${s.importedCards}، الجلسات: ${s.importedLogs}، العلامات: ${s.importedBookmarks}، الملاحظات: ${s.importedNotes}.`,
       );
     } catch (err) {
-      fail(err, 'هذا الملف ليس نسخة احتياطية من وِردي. اختر ملفاً اسمه يبدأ بـ wirdi-backup.');
+      fail(err, 'هذا الملف ليس نسخة احتياطية من يُسر. اختر ملفاً اسمه يبدأ بـ yusr-backup أو wirdi-backup.');
     } finally {
       input.value = '';
     }
@@ -56,7 +56,7 @@ export const BackupPanel: React.FC = () => {
     setSyncCode(code);
     try {
       await navigator.clipboard.writeText(code);
-      ok('نُسخ الرمز. الصقه في وِردي على جهازك الآخر.');
+      ok('نُسخ الرمز. الصقه في يُسر على جهازك الآخر.');
     } catch {
       ok('الرمز جاهز. انسخه من الحقل إلى جهازك الآخر.');
     }

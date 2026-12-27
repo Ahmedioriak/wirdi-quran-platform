@@ -60,7 +60,7 @@ function toProfile(user: User | null): AuthUserProfile | null {
   const fullName =
     (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
     (typeof meta.name === 'string' && meta.name.trim()) ||
-    (user.email ? user.email.split('@')[0] : 'مستخدم وِردي');
+    (user.email ? user.email.split('@')[0] : 'مستخدم يُسر');
   const provider =
     (user.app_metadata && typeof user.app_metadata.provider === 'string' && user.app_metadata.provider) || 'email';
   return {

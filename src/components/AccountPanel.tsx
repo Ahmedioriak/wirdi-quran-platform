@@ -159,7 +159,7 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({ authSnap, onCloudRes
         {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
         {authSnap.syncError ? <Notice tone="error">{authSnap.syncError}</Notice> : null}
 
-        <Section title="حسابك في وِردي" hint="بياناتك تُحفظ تلقائياً وتنتقل معك لأي جهاز تسجّل الدخول فيه.">
+        <Section title="حسابك في يُسر" hint="بياناتك تُحفظ تلقائياً وتنتقل معك لأي جهاز تسجّل الدخول فيه.">
           <div className="card space-y-4 p-4 sm:p-5">
             <div className="flex items-center gap-3.5">
               <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary-soft text-lg font-semibold text-primary-ink">

@@ -194,7 +194,7 @@ class SmartQuranAudioEngine {
       navigator.mediaSession.metadata = new MediaMetadata({
         title,
         artist: `الشيخ ${this.state.reciter.nameAr}`,
-        album: 'وِردي — مصحف المدينة',
+        album: 'يُسر — مصحف المدينة',
         artwork: [
           { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },

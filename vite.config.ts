@@ -106,6 +106,7 @@ function serveLocalAudioPlugin(): Plugin {
       const staticPublicFiles = [
         'icon.svg',
         'logo.png',
+        'brand-lockup.png',
         'apple-touch-icon.png',
         'pwa-192x192.png',
         'pwa-512x512.png',
@@ -138,9 +139,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'وِردي — منصة القرآن الكريم والمراجعة الذكية',
-        short_name: 'وِردي',
-        description: 'مصحف المدينة المنورة الأصلي مع تلاوة الشيخ مشاري العفاسي و10 قراء ونظام مراجعة وتكرار متباعد ذكي.',
+        name: 'يُسر — منصة القرآن الكريم والمراجعة الذكية',
+        short_name: 'يُسر',
+        description: '﴿وَلَقَدْ يَسَّرْنَا الْقُرْآنَ لِلذِّكْرِ فَهَلْ مِن مُّدَّكِرٍ﴾ — مصحف المدينة المنورة الأصلي مع تلاوة مشاري العفاسي و10 قراء ونظام مراجعة وتكرار متباعد.',
         theme_color: '#0a4034',
         background_color: '#f1f5f3',
         display: 'standalone',

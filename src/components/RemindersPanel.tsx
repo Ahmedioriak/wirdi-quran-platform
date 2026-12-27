@@ -28,7 +28,7 @@ export const RemindersPanel: React.FC<{
     setPermission(perm);
     if (perm === 'granted') {
       onUpdateReminder({ ...cfg, enabled: true });
-      sendLocalNotification('تنبيهات وِردي مفعّلة', 'ننبهك عند حلول وقت كل محطة من ورد اليوم.');
+      sendLocalNotification('تنبيهات يُسر مفعّلة', 'ننبهك عند حلول وقت كل محطة من ورد اليوم.');
       toast('إشعارات الجهاز مفعّلة.');
     }
   };
@@ -118,7 +118,7 @@ export const RemindersPanel: React.FC<{
             icon={<BellRing className="size-4" />}
             onClick={() => {
               playGentleReminderChime();
-              sendLocalNotification('تجربة تنبيه وِردي', 'هكذا يصلك تنبيه كل محطة في وقتها.');
+              sendLocalNotification('تجربة تنبيه يُسر', 'هكذا يصلك تنبيه كل محطة في وقتها.');
               toast('هكذا يصلك التنبيه.');
             }}
           >

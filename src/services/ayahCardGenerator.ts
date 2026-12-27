@@ -181,7 +181,7 @@ export async function generateAyahShareCardBlob(opts: AyahCardOptions): Promise<
 
   ctx.fillStyle = isSepia ? '#0f2e25' : '#f6de9b';
   ctx.font = '600 30px "Reem Kufi", "Readex Pro", sans-serif';
-  ctx.fillText('منصة وِردي للقرآن الكريم', width / 2, height - 86);
+  ctx.fillText('تطبيق يُسر للقرآن الكريم', width / 2, height - 86);
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
