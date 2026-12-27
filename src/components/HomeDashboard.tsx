@@ -144,7 +144,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const total = schedule.dailySlotTasks.length;
   const allDone = total > 0 && schedule.dailyCompletedCount === total;
 
-  const stations: DayStation[] = TASK_SLOT_ORDER.map((slotId) => {
+  const stations: DayStation[] = TASK_SLOT_ORDER.filter((slotId) =>
+    schedule.dailySlotTasks.some((t) => t.slotId === slotId),
+  ).map((slotId) => {
     const tasks = schedule.dailySlotTasks.filter((t) => t.slotId === slotId);
     return {
       slotId,

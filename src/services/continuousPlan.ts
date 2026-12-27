@@ -692,12 +692,12 @@ export function buildContinuousSchedule(params: {
     const rep3Id = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:new:rep3:hh${todaySegment.startHalfHizb}`;
     dailySlotTasks.push({
       id: rep3Id,
-      slotId: 'during_work',
-      slotLabelAr: 'أثناء العمل',
+      slotId: 'after_dhuhr',
+      slotLabelAr: 'بعد الظهر',
       title: `إعادة المقطع الجديد (3/${dayOneRepeats}): ${todaySegment.shortCodeAr}`,
       subtitle: `تكرار ثالث لنفس المقطع (ص ${todaySegment.startPage}–${todaySegment.endPage}) لترسيخ الآيات`,
-      listeningStyle: 'background',
-      listeningStyleAr: 'استماع خلفي للتثبيت',
+      listeningStyle: 'focused',
+      listeningStyleAr: 'استماع مركّز للتثبيت',
       startHalfHizb: todaySegment.startHalfHizb,
       spanHalfHizbs: todaySegment.spanHalfHizbs,
       startPage: todaySegment.startPage,
@@ -713,8 +713,8 @@ export function buildContinuousSchedule(params: {
     const rep4Id = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:new:rep4:hh${todaySegment.startHalfHizb}`;
     dailySlotTasks.push({
       id: rep4Id,
-      slotId: 'after_dhuhr',
-      slotLabelAr: 'بعد الظهر',
+      slotId: 'evening',
+      slotLabelAr: 'أثناء المساء',
       title: `إعادة المقطع الجديد (4/${dayOneRepeats}): ${todaySegment.shortCodeAr}`,
       subtitle: `تكرار رابع لنفس المقطع (ص ${todaySegment.startPage}–${todaySegment.endPage}) مع تركيز`,
       listeningStyle: 'focused',
@@ -730,52 +730,6 @@ export function buildContinuousSchedule(params: {
     });
   }
 
-  const dhuhrReviews = todayDueReviews.filter((_, i) => i % 2 === 0);
-  const eveningReviews = todayDueReviews.filter((_, i) => i % 2 === 1);
-
-  if (dhuhrReviews.length > 0) {
-    for (const rev of dhuhrReviews) {
-      const revMin = Math.max(4, Math.round(baseMinPerHalfHizb * rev.segment.spanHalfHizbs));
-      const id = `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:dhuhr:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
-      dailySlotTasks.push({
-        id,
-        slotId: 'after_dhuhr',
-        slotLabelAr: 'بعد الظهر',
-        title: `${rev.stageLabelAr}: ${rev.segment.shortCodeAr}`,
-        subtitle: `${rev.segment.surahRangeAr} • ص ${rev.segment.startPage}–${rev.segment.endPage}`,
-        listeningStyle: 'focused',
-        listeningStyleAr: 'استماع مركّز للمراجعة',
-        startHalfHizb: rev.segment.startHalfHizb,
-        spanHalfHizbs: rev.segment.spanHalfHizbs,
-        startPage: rev.segment.startPage,
-        endPage: rev.segment.endPage,
-        estimatedMin: revMin,
-        ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin),
-        completed: completedSet.has(id),
-        stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
-      });
-    }
-  } else if (dayOneRepeats < 4) {
-    const dhuhrPrepId = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:dhuhr:prep`;
-    dailySlotTasks.push({
-      id: dhuhrPrepId,
-      slotId: 'after_dhuhr',
-      slotLabelAr: 'بعد الظهر',
-      title: `متابعة مركّزة لآيات ${todaySegment.shortCodeAr}`,
-      subtitle: `بما أن هذا يومك الأول فلا توجد مقاطع سابقة بعد؛ غداً تبدأ مراجعة ${todaySegment.shortCodeAr} تلقائياً`,
-      listeningStyle: 'focused',
-      listeningStyleAr: 'استماع مركّز (5 دقائق)',
-      startHalfHizb: todaySegment.startHalfHizb,
-      spanHalfHizbs: todaySegment.spanHalfHizbs,
-      startPage: todaySegment.startPage,
-      endPage: todaySegment.endPage,
-      estimatedMin: 5,
-      ...getSegmentListeningToday(todaySegment.startPage, todaySegment.endPage, 5),
-      completed: completedSet.has(dhuhrPrepId),
-      stageBadgeAr: 'تهيئة المراجعة',
-    });
-  }
-
   if (dayOneRepeats >= 5) {
     const rep5Id = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:new:rep5:hh${todaySegment.startHalfHizb}`;
     dailySlotTasks.push({
@@ -783,9 +737,9 @@ export function buildContinuousSchedule(params: {
       slotId: 'evening',
       slotLabelAr: 'أثناء المساء',
       title: `إعادة المقطع الجديد (5/${dayOneRepeats}): ${todaySegment.shortCodeAr}`,
-      subtitle: `تكرار خامس وأخير لمقطع اليوم (ص ${todaySegment.startPage}–${todaySegment.endPage}) قبل النوم`,
-      listeningStyle: 'focused',
-      listeningStyleAr: 'استماع مركّز مسائي',
+      subtitle: `تكرار خامس وأخير مع استرجاع (أوقف القارئ وأكمل الآية — ص ${todaySegment.startPage}–${todaySegment.endPage})`,
+      listeningStyle: 'recall',
+      listeningStyleAr: 'استرجاع: أوقف القارئ وأكمل الآية',
       startHalfHizb: todaySegment.startHalfHizb,
       spanHalfHizbs: todaySegment.spanHalfHizbs,
       startPage: todaySegment.startPage,
@@ -797,48 +751,52 @@ export function buildContinuousSchedule(params: {
     });
   }
 
-  if (eveningReviews.length > 0) {
-    for (const rev of eveningReviews) {
-      const revMin = Math.max(4, Math.round(baseMinPerHalfHizb * rev.segment.spanHalfHizbs));
-      const id = `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:evening:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
-      dailySlotTasks.push({
-        id,
-        slotId: 'evening',
-        slotLabelAr: 'أثناء المساء',
-        title: `${rev.stageLabelAr}: ${rev.segment.shortCodeAr}`,
-        subtitle: `${rev.segment.surahRangeAr} • ص ${rev.segment.startPage}–${rev.segment.endPage} (مع توقف للاسترجاع)`,
-        listeningStyle: 'recall',
-        listeningStyleAr: 'استرجاع: أوقف القارئ وأكمل الآية',
-        startHalfHizb: rev.segment.startHalfHizb,
-        spanHalfHizbs: rev.segment.spanHalfHizbs,
-        startPage: rev.segment.startPage,
-        endPage: rev.segment.endPage,
-        estimatedMin: revMin,
-        ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin),
-        completed: completedSet.has(id),
-        stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
-      });
-    }
+  const dhuhrReviews = todayDueReviews.filter((_, i) => i % 2 === 0);
+  const eveningReviews = todayDueReviews.filter((_, i) => i % 2 === 1);
+
+  for (const rev of dhuhrReviews) {
+    const revMin = Math.max(4, Math.round(baseMinPerHalfHizb * rev.segment.spanHalfHizbs));
+    const id = `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:dhuhr:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
+    dailySlotTasks.push({
+      id,
+      slotId: 'after_dhuhr',
+      slotLabelAr: 'بعد الظهر',
+      title: `${rev.stageLabelAr}: ${rev.segment.shortCodeAr}`,
+      subtitle: `${rev.segment.surahRangeAr} • ص ${rev.segment.startPage}–${rev.segment.endPage}`,
+      listeningStyle: 'focused',
+      listeningStyleAr: 'استماع مركّز للمراجعة',
+      startHalfHizb: rev.segment.startHalfHizb,
+      spanHalfHizbs: rev.segment.spanHalfHizbs,
+      startPage: rev.segment.startPage,
+      endPage: rev.segment.endPage,
+      estimatedMin: revMin,
+      ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin),
+      completed: completedSet.has(id),
+      stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
+    });
   }
 
-  const eveningRecallId = `day:${dayIndex}:s${todaySegment.spanHalfHizbs}:evening:recall:hh${todaySegment.startHalfHizb}`;
-  dailySlotTasks.push({
-    id: eveningRecallId,
-    slotId: 'evening',
-    slotLabelAr: 'أثناء المساء',
-    title: `جلسة استرجاع قصيرة: أوقف القارئ وأكمل الآية بنفسك`,
-    subtitle: `5 دقائق استرجاع على ص ${todaySegment.startPage}–${todaySegment.endPage} (${todaySegment.surahRangeAr}) لتعميق التذكر`,
-    listeningStyle: 'recall',
-    listeningStyleAr: 'استرجاع ذاتي (5 دقائق)',
-    startHalfHizb: todaySegment.startHalfHizb,
-    spanHalfHizbs: todaySegment.spanHalfHizbs,
-    startPage: todaySegment.startPage,
-    endPage: todaySegment.endPage,
-    estimatedMin: 5,
-    ...getSegmentListeningToday(todaySegment.startPage, todaySegment.endPage, 5),
-    completed: completedSet.has(eveningRecallId),
-    stageBadgeAr: 'استرجاع يومي',
-  });
+  for (const rev of eveningReviews) {
+    const revMin = Math.max(4, Math.round(baseMinPerHalfHizb * rev.segment.spanHalfHizbs));
+    const id = `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:evening:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
+    dailySlotTasks.push({
+      id,
+      slotId: 'evening',
+      slotLabelAr: 'أثناء المساء',
+      title: `${rev.stageLabelAr}: ${rev.segment.shortCodeAr}`,
+      subtitle: `${rev.segment.surahRangeAr} • ص ${rev.segment.startPage}–${rev.segment.endPage} (مع توقف للاسترجاع)`,
+      listeningStyle: 'recall',
+      listeningStyleAr: 'استرجاع: أوقف القارئ وأكمل الآية',
+      startHalfHizb: rev.segment.startHalfHizb,
+      spanHalfHizbs: rev.segment.spanHalfHizbs,
+      startPage: rev.segment.startPage,
+      endPage: rev.segment.endPage,
+      estimatedMin: revMin,
+      ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin),
+      completed: completedSet.has(id),
+      stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
+    });
+  }
 
   // ---- 7-DAY WEEKLY ROLLING TABLE ----
   const weeklyTable: WeeklyDayRow[] = Array.from({ length: 7 }, (_, offset) => {
@@ -856,8 +814,8 @@ export function buildContinuousSchedule(params: {
     const revs = offset === 0 ? todayDueReviews : getDueReviewSegmentsForDay(dIdx, span, params.plan.startingHalfHizb);
     const estMin =
       offset === 0
-        ? dayOneRepeats * minPerListen + revs.reduce((s, r) => s + Math.round(baseMinPerHalfHizb * r.segment.spanHalfHizbs), 0) + 5
-        : dayOneRepeats * fullUnitMinPerListen + revs.length * fullUnitMinPerListen + 5;
+        ? dayOneRepeats * minPerListen + revs.reduce((s, r) => s + Math.round(baseMinPerHalfHizb * r.segment.spanHalfHizbs), 0)
+        : dayOneRepeats * fullUnitMinPerListen + revs.length * fullUnitMinPerListen;
     return {
       dayIndex: dIdx,
       dayNameAr: dateObj.toLocaleDateString('ar-SA', { weekday: 'long' }),

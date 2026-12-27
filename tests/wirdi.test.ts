@@ -243,8 +243,6 @@ describe('Continuous 7-Listen Plan with 4 Selectable Daily Units (نصف حزب 
     expect(juzSched.dailySlotTasks.map((t) => t.slotId)).toEqual([
       'after_fajr',
       'during_work',
-      'after_dhuhr',
-      'evening',
     ]);
 
     const juzCycle2 = getSegmentForDayIndex(30, 4, 1);
@@ -286,7 +284,8 @@ describe('Automatic Per-Task Smart Reminders & Calendar Export', () => {
     expect(formatTime12hAr('20:30')).toBe('8:30 م');
 
     const nowAtDhuhr = new Date(2026, 11, 27, 13, 35, 0);
-    const plan = createDefaultContinuousPlan(nowAtDhuhr);
+    // Use 4 daily repeats so all 4 slots (after_fajr, during_work, after_dhuhr, evening) are scheduled on Day 1
+    const plan = { ...createDefaultContinuousPlan(nowAtDhuhr), dayOneRepeats: 4 as const };
     const sched = buildContinuousSchedule({
       plan,
       cards: [],
@@ -365,9 +364,9 @@ describe('Real Audio Listening Minutes & Multi-Repeat Station Learning', () => {
       liveSessionListenSec: 0,
       now,
     });
-    expect(afterOneListen.dailyTotalMin).toBe(38);
+    expect(afterOneListen.dailyTotalMin).toBe(28);
     expect(afterOneListen.todayListenedMin).toBe(14);
-    expect(afterOneListen.dailyRemainingMin).toBe(24); // 38 - 14 = 24 min remaining!
+    expect(afterOneListen.dailyRemainingMin).toBe(14); // 28 - 14 = 14 min remaining!
     expect(afterOneListen.dailySlotTasks[0].listenedMinToday).toBe(14);
     expect(afterOneListen.dailySlotTasks[0].listenPassesToday).toBe(1);
 
@@ -385,7 +384,7 @@ describe('Real Audio Listening Minutes & Multi-Repeat Station Learning', () => {
     });
     expect(afterThreeRepeats.todayListenedMin).toBe(42);
     expect(afterThreeRepeats.dailyRemainingMin).toBe(0);
-    expect(afterThreeRepeats.dailyExtraMin).toBe(4); // 42 - 38 = 4 min extra reinforcement!
+    expect(afterThreeRepeats.dailyExtraMin).toBe(14); // 42 - 28 = 14 min extra reinforcement!
     expect(afterThreeRepeats.dailySlotTasks[0].listenedMinToday).toBe(42);
     expect(afterThreeRepeats.dailySlotTasks[0].listenPassesToday).toBe(3);
   });
@@ -491,6 +490,19 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
       afterMonthMin: 130,
     });
 
+    for (const reps of [2, 3, 4, 5] as const) {
+      const s = buildContinuousSchedule({
+        plan: { ...createDefaultContinuousPlan(now), dayOneRepeats: reps },
+        cards: [],
+        logs: [],
+        liveSessionListenSec: 0,
+        reciterMinPerHalfHizb: alafasy.avgMinPerHalfHizb,
+        now,
+      });
+      // Exact 1-to-1 station count on Day 1: 2 -> 2 stations, 3 -> 3, 4 -> 4, 5 -> 5 (never 6!)
+      expect(s.dailySlotTasks).toHaveLength(reps);
+    }
+
     const plan5 = { ...createDefaultContinuousPlan(now), dayOneRepeats: 5 as const };
     const sched5 = buildContinuousSchedule({
       plan: plan5,
@@ -501,10 +513,8 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
       now,
     });
     expect(sched5.dayOneRepeats).toBe(5);
-    const repeatBadges = sched5.dailySlotTasks
-      .filter((t) => t.stageBadgeAr.startsWith('اليوم الأول'))
-      .map((t) => t.stageBadgeAr);
-    expect(repeatBadges).toEqual([
+    expect(sched5.dailySlotTasks).toHaveLength(5);
+    expect(sched5.dailySlotTasks.map((t) => t.stageBadgeAr)).toEqual([
       'اليوم الأول (1/5)',
       'اليوم الأول (2/5)',
       'اليوم الأول (3/5)',
@@ -523,13 +533,10 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     let plan = createDefaultContinuousPlan(day1);
     const schedDay1 = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: day1 });
     expect(schedDay1.dayIndex).toBe(0);
-    expect(schedDay1.dailySlotTasks).toHaveLength(4);
+    expect(schedDay1.dailySlotTasks).toHaveLength(2);
 
-    // User completes ONLY 2 of 4 tasks on Day 1
+    // User completes ONLY 1 of 2 tasks on Day 1
     let res = applyTaskCompletionToPlan(plan, schedDay1.dailySlotTasks[0], schedDay1.dailySlotTasks, day1);
-    expect(res.dayCompletedNow).toBe(false);
-    plan = res.plan;
-    res = applyTaskCompletionToPlan(plan, schedDay1.dailySlotTasks[1], schedDay1.dailySlotTasks, day1);
     expect(res.dayCompletedNow).toBe(false);
     plan = res.plan;
 
@@ -538,17 +545,14 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
       const held = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: laterDate });
       expect(held.dayIndex).toBe(0);
       expect(held.todaySegment.startHalfHizb).toBe(1);
-      expect(held.dailyCompletedCount).toBe(2);
+      expect(held.dailyCompletedCount).toBe(1);
       expect(held.dayGateStatus).toBe('carried_over');
       expect(held.dayGateMessageAr).toBeTruthy();
     }
 
-    // On day5, user completes the remaining 2 tasks -> Day 0 is finally 100% completed!
+    // On day5, user completes the remaining 2nd task -> Day 0 is finally 100% completed!
     const heldDay5 = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: day5 });
-    res = applyTaskCompletionToPlan(plan, heldDay5.dailySlotTasks[2], heldDay5.dailySlotTasks, day5);
-    expect(res.dayCompletedNow).toBe(false);
-    plan = res.plan;
-    res = applyTaskCompletionToPlan(plan, heldDay5.dailySlotTasks[3], heldDay5.dailySlotTasks, day5);
+    res = applyTaskCompletionToPlan(plan, heldDay5.dailySlotTasks[1], heldDay5.dailySlotTasks, day5);
     expect(res.dayCompletedNow).toBe(true);
     plan = res.plan;
 
