@@ -39,6 +39,29 @@ export type PlaybackMode = 'surah' | 'ayah' | 'page' | 'range' | 'continuous';
 export type ConnectionStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'reconnecting' | 'offline' | 'error';
 export type ListeningContextMode = 'recall' | 'work' | 'driving' | null;
 export type TafsirNarrationFrequency = 'every_ayah' | 'every_3_ayahs' | 'every_5_ayahs';
+export type TafsirPriorityMode = 'without_tafsir' | 'with_tafsir';
+
+const LS_TAFSIR_PRIORITY_KEY = 'yusr_tafsir_priority_v1';
+
+function readSavedTafsirPrioritySync(): TafsirPriorityMode {
+  if (typeof window === 'undefined') return 'without_tafsir';
+  try {
+    const raw = window.localStorage.getItem(LS_TAFSIR_PRIORITY_KEY);
+    if (raw === 'with_tafsir' || raw === 'without_tafsir') return raw;
+  } catch {
+    // ignore
+  }
+  return 'without_tafsir';
+}
+
+function writeSavedTafsirPrioritySync(mode: TafsirPriorityMode) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LS_TAFSIR_PRIORITY_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
 
 export interface ActiveTafsirNarration {
   surah: number;
@@ -135,6 +158,8 @@ export interface AudioEngineSnapshot {
   completedSegmentRounds: number;
   /** True when playing in Full-Quran Khatma mode (1:1 -> 114:6 with auto-saved exact ayah) */
   isKhatmaMode: boolean;
+  /** User's global playback priority in Settings: pure Quran recitation vs automatic spoken Tafsir */
+  tafsirPriorityMode: TafsirPriorityMode;
   /** Spoken Arabic Tafsir & Asbab Al-Nuzul narration mode (auto-pauses reciter after each ayah/chunk) */
   tafsirNarrationEnabled: boolean;
   tafsirNarrationFrequency: TafsirNarrationFrequency;
@@ -174,6 +199,7 @@ class SmartQuranAudioEngine {
 
   constructor() {
     const defaultReciter = getReciterById(DEFAULT_RECITER_ID);
+    const savedPriority = readSavedTafsirPrioritySync();
     this.state = {
       reciter: defaultReciter,
       playbackMode: 'page',
@@ -209,7 +235,8 @@ class SmartQuranAudioEngine {
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
       isKhatmaMode: false,
-      tafsirNarrationEnabled: false,
+      tafsirPriorityMode: savedPriority,
+      tafsirNarrationEnabled: savedPriority === 'with_tafsir',
       tafsirNarrationFrequency: 'every_ayah',
       tafsirNarrationRate: 1,
       isNarratingTafsir: false,
@@ -326,10 +353,21 @@ class SmartQuranAudioEngine {
     const [saved, manifest, tafsirPrefs] = await Promise.all([
       getKV<PersistedPlayerState>('playerState'),
       probeLocalAlafasyManifest(),
-      getKV<{ enabled?: boolean; frequency?: TafsirNarrationFrequency; rate?: number }>('tafsirNarrationPrefs'),
+      getKV<{
+        priorityMode?: TafsirPriorityMode;
+        enabled?: boolean;
+        frequency?: TafsirNarrationFrequency;
+        rate?: number;
+      }>('tafsirNarrationPrefs'),
     ]);
     const localReady = Boolean(manifest && manifest.surahCount === TOTAL_SURAHS);
-    const prefEnabled = Boolean(tafsirPrefs?.enabled);
+    const lsPriority = readSavedTafsirPrioritySync();
+    const resolvedPriority: TafsirPriorityMode =
+      tafsirPrefs?.priorityMode === 'with_tafsir' || tafsirPrefs?.priorityMode === 'without_tafsir'
+        ? tafsirPrefs.priorityMode
+        : lsPriority;
+    writeSavedTafsirPrioritySync(resolvedPriority);
+    const prefEnabled = resolvedPriority === 'with_tafsir';
     const prefFreq: TafsirNarrationFrequency =
       tafsirPrefs?.frequency === 'every_3_ayahs' || tafsirPrefs?.frequency === 'every_5_ayahs'
         ? tafsirPrefs.frequency
@@ -343,6 +381,7 @@ class SmartQuranAudioEngine {
       this.state = {
         ...this.state,
         localLibraryReady: localReady,
+        tafsirPriorityMode: resolvedPriority,
         tafsirNarrationEnabled: prefEnabled,
         tafsirNarrationFrequency: prefFreq,
         tafsirNarrationRate: prefRate,
@@ -379,6 +418,7 @@ class SmartQuranAudioEngine {
       autoFollowMushaf: saved.autoFollowMushaf ?? true,
       hasVerifiedSurahTimestamps: reciter.qdcRecitationId !== null,
       localLibraryReady: localReady,
+      tafsirPriorityMode: resolvedPriority,
       tafsirNarrationEnabled: prefEnabled,
       tafsirNarrationFrequency: prefFreq,
       tafsirNarrationRate: prefRate,
@@ -601,10 +641,20 @@ class SmartQuranAudioEngine {
   /** Play full Surah (uses local 114-surah library for Mishary when installed, else QDC / MP3Quran) */
   public async playSurah(
     surahNumber: number,
-    options?: { startAyah?: number; startTimeSec?: number; mode?: 'surah' | 'continuous'; isKhatma?: boolean },
+    options?: {
+      startAyah?: number;
+      startTimeSec?: number;
+      mode?: 'surah' | 'continuous';
+      isKhatma?: boolean;
+      withTafsirForSession?: boolean;
+    },
   ) {
     const mode = options?.mode ?? 'surah';
     const isKhatma = Boolean(options?.isKhatma);
+    const effectiveTafsir =
+      typeof options?.withTafsirForSession === 'boolean'
+        ? options.withTafsirForSession
+        : this.state.tafsirPriorityMode === 'with_tafsir';
     const surah = getSurahInfo(surahNumber);
     const startAyah = options?.startAyah ?? 1;
     const page = getPageForAyah(surah.number, startAyah);
@@ -663,6 +713,7 @@ class SmartQuranAudioEngine {
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
       isKhatmaMode: isKhatma,
+      tafsirNarrationEnabled: effectiveTafsir,
       isNarratingTafsir: false,
       activeTafsirNarration: null,
     };
@@ -670,7 +721,8 @@ class SmartQuranAudioEngine {
       khatmaService.savePosition(surah.number, startAyah, { reciterId: this.state.reciter.id });
     }
     this.cancelActiveNarration();
-    if (this.state.tafsirNarrationEnabled) {
+    if (effectiveTafsir) {
+      tafsirNarrator.unlockOnUserGesture();
       void prefetchSurahTafsirMuyassar(surah.number);
     }
     this.emit();
@@ -783,10 +835,12 @@ class SmartQuranAudioEngine {
     this.queueIndex = 0;
 
     const first = items[0];
+    const effectiveTafsir = this.state.tafsirPriorityMode === 'with_tafsir';
     this.state = {
       ...this.state,
       playbackMode: 'continuous',
       isKhatmaMode: true,
+      tafsirNarrationEnabled: effectiveTafsir,
       rangeStartPage: first.page,
       rangeEndPage: surahInfo.endPage,
       surahNumber: first.surah,
@@ -811,18 +865,28 @@ class SmartQuranAudioEngine {
   }
 
   /** Play an exact Ayah */
-  public async playAyah(surahNumber: number, ayahNumber: number) {
+  public async playAyah(
+    surahNumber: number,
+    ayahNumber: number,
+    options?: { withTafsirForSession?: boolean },
+  ) {
     const page = getPageForAyah(surahNumber, ayahNumber);
+    const effectiveTafsir =
+      typeof options?.withTafsirForSession === 'boolean'
+        ? options.withTafsirForSession
+        : this.state.tafsirPriorityMode === 'with_tafsir';
     this.cancelActiveNarration();
     this.state = {
       ...this.state,
       isKhatmaMode: false,
+      tafsirNarrationEnabled: effectiveTafsir,
       activeWirdLabelAr: null,
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
     };
-    if (this.state.tafsirNarrationEnabled) {
+    if (effectiveTafsir) {
+      tafsirNarrator.unlockOnUserGesture();
       void prefetchSurahTafsirMuyassar(surahNumber);
     }
     await this.playAyahSequence(
@@ -836,15 +900,17 @@ class SmartQuranAudioEngine {
   public async playPage(pageNumber: number, startVerseKey?: string) {
     const items = getAyahKeysForPage(pageNumber).map((k) => ({ ...k, page: pageNumber }));
     this.cancelActiveNarration();
+    const effectiveTafsir = this.state.tafsirPriorityMode === 'with_tafsir';
     this.state = {
       ...this.state,
       isKhatmaMode: false,
+      tafsirNarrationEnabled: effectiveTafsir,
       activeWirdLabelAr: null,
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
     };
-    if (this.state.tafsirNarrationEnabled && items[0]) {
+    if (effectiveTafsir && items[0]) {
       void prefetchSurahTafsirMuyassar(items[0].surah);
     }
     await this.playAyahSequence(items, 'page', { startPage: pageNumber, endPage: pageNumber }, startVerseKey);
@@ -878,9 +944,11 @@ class SmartQuranAudioEngine {
           ? 0
           : this.state.repeatCount;
 
+    const effectiveTafsir = this.state.tafsirPriorityMode === 'with_tafsir';
     this.state = {
       ...this.state,
       isKhatmaMode: false,
+      tafsirNarrationEnabled: effectiveTafsir,
       repeatCount: nextRepeatCount,
       activeWirdLabelAr: options?.labelAr ?? meta.shortCodeAr,
       activeListeningContext: options?.listeningContext ?? null,
@@ -903,15 +971,17 @@ class SmartQuranAudioEngine {
   public async playPageRange(startPage: number, endPage: number, startVerseKey?: string) {
     const items = getAyahKeysForPageRange(startPage, endPage);
     this.cancelActiveNarration();
+    const effectiveTafsir = this.state.tafsirPriorityMode === 'with_tafsir';
     this.state = {
       ...this.state,
       isKhatmaMode: false,
+      tafsirNarrationEnabled: effectiveTafsir,
       activeWirdLabelAr: null,
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
     };
-    if (this.state.tafsirNarrationEnabled && items[0]) {
+    if (effectiveTafsir && items[0]) {
       void prefetchSurahTafsirMuyassar(items[0].surah);
     }
     await this.playAyahSequence(
@@ -1093,14 +1163,24 @@ class SmartQuranAudioEngine {
   }
 
   private persistTafsirNarrationPrefs() {
-    void setKV('tafsirNarrationPrefs', {
-      enabled: this.state.tafsirNarrationEnabled,
-      frequency: this.state.tafsirNarrationFrequency,
-      rate: this.state.tafsirNarrationRate,
-    });
+    writeSavedTafsirPrioritySync(this.state.tafsirPriorityMode);
+    if (typeof indexedDB !== 'undefined') {
+      void setKV('tafsirNarrationPrefs', {
+        priorityMode: this.state.tafsirPriorityMode,
+        enabled: this.state.tafsirPriorityMode === 'with_tafsir',
+        frequency: this.state.tafsirNarrationFrequency,
+        rate: this.state.tafsirNarrationRate,
+      }).catch(() => {});
+    }
   }
 
-  public setTafsirNarrationEnabled(enabled: boolean) {
+  /**
+   * Sets the user's global playback priority in Settings:
+   * - 'without_tafsir': Pure Quran recitation by default; Tafsir NEVER interrupts unless explicitly played inside Tafsir section.
+   * - 'with_tafsir': Automatic spoken Tafsir & Asbab Al-Nuzul after ayahs across all playback.
+   */
+  public setTafsirPriorityMode(mode: TafsirPriorityMode) {
+    const enabled = mode === 'with_tafsir';
     if (enabled) {
       tafsirNarrator.unlockOnUserGesture();
       void prefetchSurahTafsirMuyassar(this.state.surahNumber);
@@ -1111,9 +1191,17 @@ class SmartQuranAudioEngine {
         void resumeFn();
       }
     }
-    this.state = { ...this.state, tafsirNarrationEnabled: enabled };
+    this.state = {
+      ...this.state,
+      tafsirPriorityMode: mode,
+      tafsirNarrationEnabled: enabled,
+    };
     this.emit();
     this.persistTafsirNarrationPrefs();
+  }
+
+  public setTafsirNarrationEnabled(enabled: boolean) {
+    this.setTafsirPriorityMode(enabled ? 'with_tafsir' : 'without_tafsir');
   }
 
   public setTafsirNarrationFrequency(frequency: TafsirNarrationFrequency) {

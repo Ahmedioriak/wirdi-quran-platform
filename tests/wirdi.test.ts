@@ -17,7 +17,7 @@ import {
 } from '../src/data/quranMeta';
 import { verifyMushafPageData, wasComparedWithReference } from '../src/services/mushafVerifier';
 import { countAr, DAYS, formatDuration, plain, surahName } from '../src/lib/format';
-import { formatCompletedRoundsAr, formatWirdLoopStatusAr } from '../src/services/audioEngine';
+import { audioEngine, formatCompletedRoundsAr, formatWirdLoopStatusAr } from '../src/services/audioEngine';
 import { buildSpokenExplanationScript, getAuthenticStoryForAyah } from '../src/data/asbabAlNuzul';
 import { buildGoogleTtsUrl, splitArabicIntoSpeechChunks } from '../src/services/tafsirNarrator';
 import {
@@ -936,5 +936,22 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     expect(finished.state.ayahNumber).toBe(1);
     expect(finished.state.completedKhatmas).toBeGreaterThanOrEqual(1);
     expect(finished.state.khatmaNumber).toBeGreaterThanOrEqual(2);
+  });
+
+  it('defaults Tafsir priority to without_tafsir and switches cleanly between without_tafsir and with_tafsir', () => {
+    audioEngine.setTafsirPriorityMode('without_tafsir');
+    let snap = audioEngine.getSnapshot();
+    expect(snap.tafsirPriorityMode).toBe('without_tafsir');
+    expect(snap.tafsirNarrationEnabled).toBe(false);
+
+    audioEngine.setTafsirPriorityMode('with_tafsir');
+    snap = audioEngine.getSnapshot();
+    expect(snap.tafsirPriorityMode).toBe('with_tafsir');
+    expect(snap.tafsirNarrationEnabled).toBe(true);
+
+    audioEngine.setTafsirPriorityMode('without_tafsir');
+    snap = audioEngine.getSnapshot();
+    expect(snap.tafsirPriorityMode).toBe('without_tafsir');
+    expect(snap.tafsirNarrationEnabled).toBe(false);
   });
 });

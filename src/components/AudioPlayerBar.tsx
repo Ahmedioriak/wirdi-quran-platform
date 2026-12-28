@@ -26,6 +26,7 @@ import {
   formatWirdLoopStatusAr,
   type AudioEngineSnapshot,
   type TafsirNarrationFrequency,
+  type TafsirPriorityMode,
 } from '../services/audioEngine';
 import { arabicError, formatClock, surahName } from '../lib/format';
 import { Button, cx, IconButton, Notice, NumberField, Segmented, Sheet, Spinner, SwitchRow, toast } from './ui';
@@ -48,6 +49,11 @@ const REPEAT_OPTIONS = [
 ];
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5].map((v) => ({ value: v, label: <span dir="ltr">{v}×</span> }));
+
+const TAFSIR_PRIORITY_OPTIONS: Array<{ value: TafsirPriorityMode; label: string }> = [
+  { value: 'without_tafsir', label: 'بدون تفسير' },
+  { value: 'with_tafsir', label: 'مع التفسير' },
+];
 
 const TAFSIR_FREQ_OPTIONS: Array<{ value: TafsirNarrationFrequency; label: string }> = [
   { value: 'every_ayah', label: 'بعد كل آية' },
@@ -443,16 +449,33 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           </div>
 
           <div className="card divide-y divide-line">
-            <SwitchRow
-              title="الاستماع مع الشرح الصوتي"
-              hint="يتوقف القارئ تلقائياً لنطق الشرح وسبب النزول بصوت فهد (أو الصوت المختار) ثم يكمل"
-              checked={snapshot.tafsirNarrationEnabled}
-              onChange={(v) => {
-                audioEngine.setTafsirNarrationEnabled(v);
-                toast(v ? 'تم تفعيل الشرح الصوتي بعد الآيات.' : 'تم إيقاف الشرح الصوتي.');
-              }}
-            />
-            {snapshot.tafsirNarrationEnabled ? (
+            <div className="space-y-2 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-medium">أولوية التفسير الصوتي</h3>
+                <span className="text-xs text-ink-2">
+                  {snapshot.tafsirPriorityMode === 'with_tafsir' ? 'مع التفسير' : 'بدون تفسير'}
+                </span>
+              </div>
+              <Segmented
+                label="أولوية التفسير الصوتي"
+                value={snapshot.tafsirPriorityMode}
+                options={TAFSIR_PRIORITY_OPTIONS}
+                onChange={(mode) => {
+                  audioEngine.setTafsirPriorityMode(mode);
+                  toast(
+                    mode === 'with_tafsir'
+                      ? 'تم ضبط الأولوية إلى: مع التفسير الصوتي.'
+                      : 'تم ضبط الأولوية إلى: تلاوة فقط بدون تفسير.',
+                  );
+                }}
+              />
+              <p className="text-xs leading-relaxed text-ink-2">
+                {snapshot.tafsirPriorityMode === 'with_tafsir'
+                  ? 'يتوقف القارئ تلقائياً لنطق التفسير وسبب النزول ثم يكمل.'
+                  : 'تلاوة صافية فقط — لن يشتغل التفسير تلقائياً أثناء الورد أو الختمة.'}
+              </p>
+            </div>
+            {snapshot.tafsirPriorityMode === 'with_tafsir' || snapshot.tafsirNarrationEnabled ? (
               <div className="space-y-3 p-4">
                 <div>
                   <span className="mb-1.5 block text-xs font-medium text-ink-2">متى ينطق الشرح؟</span>

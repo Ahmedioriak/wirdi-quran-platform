@@ -24,6 +24,7 @@ import {
   audioEngine,
   type AudioEngineSnapshot,
   type TafsirNarrationFrequency,
+  type TafsirPriorityMode,
 } from '../services/audioEngine';
 import {
   checkServerGoogleCloudTtsStatus,
@@ -40,12 +41,17 @@ import {
 } from '../services/tafsirNarrator';
 import { buildContinuousSchedule, getAllPlanData } from '../services/continuousPlan';
 import { surahName } from '../lib/format';
-import { Button, cx, IconButton, Progress, Section, Segmented, SwitchRow, toast } from './ui';
+import { Button, cx, IconButton, Progress, Section, Segmented, toast } from './ui';
 
 interface TafsirAudioPanelProps {
   audioSnap: AudioEngineSnapshot;
   onOpenMushafPage: (page: number) => void;
 }
+
+const PRIORITY_OPTIONS: Array<{ value: TafsirPriorityMode; label: string }> = [
+  { value: 'without_tafsir', label: 'بدون تفسير (تلاوة فقط)' },
+  { value: 'with_tafsir', label: 'أولوية للتفسير' },
+];
 
 const FREQ_OPTIONS: Array<{ value: TafsirNarrationFrequency; label: string }> = [
   { value: 'every_ayah', label: 'بعد كل آية' },
@@ -251,8 +257,11 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
 
   const handlePlaySurahWithTafsir = async () => {
     const safeAyah = Math.max(1, Math.min(surahInfo.ayahCount, selectedAyah || 1));
-    audioEngine.setTafsirNarrationEnabled(true);
-    await audioEngine.playSurah(selectedSurah, { startAyah: safeAyah, mode: 'surah' });
+    await audioEngine.playSurah(selectedSurah, {
+      startAyah: safeAyah,
+      mode: 'surah',
+      withTafsirForSession: true,
+    });
     toast(`بدأ تشغيل سورة ${surahName(selectedSurah)} من الآية ${safeAyah} مع الشرح الصوتي.`);
   };
 
@@ -267,8 +276,7 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
   const handlePlayStory = async (surah: number, ayah: number, titleAr: string) => {
     setSelectedSurah(surah);
     setSelectedAyah(ayah);
-    audioEngine.setTafsirNarrationEnabled(true);
-    await audioEngine.playAyah(surah, ayah);
+    await audioEngine.playAyah(surah, ayah, { withTafsirForSession: true });
     toast(`تشغيل الآية مع قصة: ${titleAr}`);
   };
 
@@ -413,17 +421,29 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
       ) : null}
 
       {/* Settings card */}
-      <Section title="ضبط الشرح الصوتي">
+      <Section title="ضبط أولوية الشرح الصوتي">
         <div className="card divide-y divide-line overflow-hidden">
-          <SwitchRow
-            title="تفعيل الشرح الصوتي تلقائياً أثناء التلاوة"
-            hint="يعمل مع ورد اليوم والمصحف والسور الكاملة ووضع القيادة"
-            checked={audioSnap.tafsirNarrationEnabled}
-            onChange={(v) => {
-              audioEngine.setTafsirNarrationEnabled(v);
-              toast(v ? 'تم تفعيل الشرح الصوتي التلقائي.' : 'تم إيقاف الشرح الصوتي التلقائي.');
-            }}
-          />
+          <div className="space-y-2 p-4">
+            <span className="block text-sm font-medium">الأولوية الافتراضية عند تشغيل القرآن</span>
+            <Segmented
+              label="أولوية التفسير الصوتي"
+              value={audioSnap.tafsirPriorityMode}
+              options={PRIORITY_OPTIONS}
+              onChange={(mode) => {
+                audioEngine.setTafsirPriorityMode(mode);
+                toast(
+                  mode === 'with_tafsir'
+                    ? 'الأولوية الآن: تشغيل التفسير الصوتي تلقائياً مع التلاوة.'
+                    : 'الأولوية الآن: تلاوة فقط بدون تفسير تلقائي.',
+                );
+              }}
+            />
+            <p className="text-xs leading-relaxed text-ink-2">
+              {audioSnap.tafsirPriorityMode === 'with_tafsir'
+                ? 'سيشتغل الشرح الصوتي تلقائياً مع الورد والختمة والمصحف.'
+                : 'لن يشتغل الشرح الصوتي أثناء الورد أو الختمة إلا إذا ضغطت بنفسك على زر التشغيل مع الشرح في هذا القسم.'}
+            </p>
+          </div>
           <div className="space-y-4 p-4">
             {/* Voice Selector (Default: فهد — كويتي واضح ar-KW-FahedNeural) */}
             <div>

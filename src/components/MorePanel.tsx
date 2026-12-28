@@ -14,7 +14,7 @@ import {
   Smartphone,
   UserCircle2,
 } from 'lucide-react';
-import type { AudioEngineSnapshot } from '../services/audioEngine';
+import { audioEngine, type AudioEngineSnapshot, type TafsirPriorityMode } from '../services/audioEngine';
 import type { AuthSnapshot } from '../services/authService';
 import type { FullKhatmaState } from '../services/khatmaService';
 import { getKhatmaProgressPercent } from '../services/khatmaService';
@@ -29,7 +29,7 @@ import { ProgressLedgerPanel } from './ProgressLedgerPanel';
 import { RecitersPanel } from './RecitersPanel';
 import { RemindersPanel } from './RemindersPanel';
 import { TafsirAudioPanel } from './TafsirAudioPanel';
-import { Section, Segmented, SwitchRow } from './ui';
+import { Section, Segmented, SwitchRow, toast } from './ui';
 import { welcomeAyahService } from '../services/welcomeAyahService';
 
 const VerifierPanel = React.lazy(() => import('./VerifierPanel').then((m) => ({ default: m.VerifierPanel })));
@@ -51,6 +51,11 @@ export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
   { value: 'light', label: 'نهاري' },
   { value: 'sepia', label: 'ورقي' },
   { value: 'dark', label: 'ليلي' },
+];
+
+const TAFSIR_PRIORITY_OPTIONS: Array<{ value: TafsirPriorityMode; label: string }> = [
+  { value: 'without_tafsir', label: 'بدون تفسير' },
+  { value: 'with_tafsir', label: 'مع التفسير' },
 ];
 
 export const MORE_TITLES: Record<MorePageId, string> = {
@@ -181,19 +186,41 @@ export const MorePanel: React.FC<MorePanelProps> = ({
           )}
           {row(
             'قسم الشرح الصوتي والقصص',
-            audioSnap.tafsirNarrationEnabled
-              ? `مفعّل (${
+            audioSnap.tafsirPriorityMode === 'with_tafsir'
+              ? `الأولوية للتفسير (${
                   audioSnap.tafsirNarrationFrequency === 'every_ayah'
                     ? 'بعد كل آية'
                     : audioSnap.tafsirNarrationFrequency === 'every_3_ayahs'
                       ? 'كل 3 آيات'
                       : 'كل 5 آيات'
                 }) • 114 سورة + أسباب النزول`
-              : 'تلاوة + نطق التفسير الميسّر وأسباب النزول بعد كل آية أو مقطع',
+              : 'الأولوية للتلاوة فقط (بدون تفسير) • اضغط لتشغيل الشرح عند الرغبة',
             <MessageSquareText className="size-5" />,
             () => onNavigate('tafsir_audio'),
           )}
         </ul>
+      </Section>
+      <Section
+        title="أولوية التشغيل (التفسير الصوتي)"
+        hint={
+          audioSnap.tafsirPriorityMode === 'with_tafsir'
+            ? 'الأولوية للشرح الصوتي — يتوقف القارئ تلقائياً لنطق التفسير وسبب النزول ثم يكمل.'
+            : 'الأولوية للتلاوة فقط — لن يشتغل التفسير الصوتي تلقائياً أثناء الورد أو الختمة أو المصحف.'
+        }
+      >
+        <Segmented
+          label="أولوية التفسير الصوتي"
+          value={audioSnap.tafsirPriorityMode}
+          onChange={(mode) => {
+            audioEngine.setTafsirPriorityMode(mode);
+            toast(
+              mode === 'with_tafsir'
+                ? 'تم ضبط الأولوية إلى: مع التفسير الصوتي.'
+                : 'تم ضبط الأولوية إلى: تلاوة فقط بدون تفسير.',
+            );
+          }}
+          options={TAFSIR_PRIORITY_OPTIONS}
+        />
       </Section>
       <Section title="المظهر">
         <Segmented label="المظهر" value={themeMode} onChange={onChangeTheme} options={THEME_OPTIONS} />
