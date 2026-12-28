@@ -88,14 +88,14 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
           <div className="min-w-0">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-medium text-accent">
               <Sparkles className="size-3.5" />
-              القرآن كاملاً (6,236 آية) • مجاني
+              صوت Google TTS • القرآن كاملاً (6,236 آية)
             </span>
             <h2 className="font-kufi mt-2.5 text-2xl leading-snug font-semibold sm:text-3xl">
               الاستماع مع الشرح الصوتي والقصص
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-on-ground-2">
-              يقرأ القارئ الآية أو المقطع ثم يتوقف تلقائياً لينطق صوت Google/الجهاز التفسير الميسّر وسبب النزول الموثّق،
-              ثم يكمل التلاوة وحده.
+              يقرأ القارئ الآية أو المقطع ثم يتوقف تلقائياً لينطق صوت Google TTS التفسير الميسّر وسبب النزول الموثّق، ثم
+              يكمل التلاوة وحده.
             </p>
           </div>
           <span

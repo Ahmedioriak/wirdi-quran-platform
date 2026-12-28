@@ -19,7 +19,7 @@ import { verifyMushafPageData, wasComparedWithReference } from '../src/services/
 import { countAr, DAYS, formatDuration, plain, surahName } from '../src/lib/format';
 import { formatCompletedRoundsAr, formatWirdLoopStatusAr } from '../src/services/audioEngine';
 import { buildSpokenExplanationScript, getAuthenticStoryForAyah } from '../src/data/asbabAlNuzul';
-import { splitArabicIntoSpeechChunks } from '../src/services/tafsirNarrator';
+import { buildGoogleTtsUrl, splitArabicIntoSpeechChunks } from '../src/services/tafsirNarrator';
 import {
   calculatePeriodStats,
   computeNextReview,
@@ -830,5 +830,7 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     for (const c of chunks) {
       expect(c.length).toBeLessThanOrEqual(120);
     }
+    const ttsUrl = buildGoogleTtsUrl('تفسير الآية 1', 'ar');
+    expect(ttsUrl).toMatch(/^\/api\/tts\?lang=ar&q=/);
   });
 });
