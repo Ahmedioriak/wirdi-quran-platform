@@ -160,8 +160,10 @@ class ArabicTafsirNarrator {
       const startedAt = Date.now();
       const finishedChunk = await this.speakSingleChunk(chunk, voice, rate, runId);
       if (runId !== this.activeRunId) return false;
-      // If speechSynthesis immediately errored/dropped (< 350ms), fall back to readable timed display
-      if (!finishedChunk && Date.now() - startedAt < 450) {
+      const elapsed = Date.now() - startedAt;
+      // No real Arabic voice can pronounce a full phrase in <400ms (Chromium/Electron fires silent onend/onerror
+      // immediately when no Arabic OS voice pack is installed) — fall back cleanly to readable timed display!
+      if (elapsed < 400 && chunk.length >= 12) {
         return readableFallbackWait(text);
       }
       if (!finishedChunk) return false;

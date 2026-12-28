@@ -65,7 +65,8 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
   };
 
   const handlePreviewVoice = async () => {
-    const ok = await audioEngine.previewCurrentAyahNarration();
+    const safeAyah = Math.max(1, Math.min(surahInfo.ayahCount, selectedAyah || 1));
+    const ok = await audioEngine.previewCurrentAyahNarration(selectedSurah, safeAyah);
     if (!ok) {
       toast('تعذر جلب التفسير حالياً، تحقق من اتصالك بالإنترنت.');
     }

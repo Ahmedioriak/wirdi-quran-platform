@@ -1045,9 +1045,10 @@ class SmartQuranAudioEngine {
     }
   }
 
-  public async previewCurrentAyahNarration(): Promise<boolean> {
+  public async previewCurrentAyahNarration(surahOverride?: number, ayahOverride?: number): Promise<boolean> {
     tafsirNarrator.unlockOnUserGesture();
-    const { surahNumber, ayahNumber } = this.state;
+    const surahNumber = surahOverride ?? this.state.surahNumber;
+    const ayahNumber = ayahOverride ?? this.state.ayahNumber;
     const wasPlaying = this.state.isPlaying && !this.state.isNarratingTafsir;
     const script = await getSpokenTafsirForRange(surahNumber, ayahNumber, ayahNumber);
     if (!script) return false;
