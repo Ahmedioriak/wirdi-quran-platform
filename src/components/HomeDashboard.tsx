@@ -3,6 +3,7 @@ import {
   Bell,
   BellOff,
   BookOpen,
+  CalendarCheck,
   CalendarPlus,
   Car,
   Check,
@@ -27,10 +28,12 @@ import {
   DEFAULT_CONTINUOUS_PLAN,
   getAllPlanData,
   getDailyUnitTimeProjection,
+  getRemainingTodayRoundsSummary,
   markDailySlotCompleted,
   resetPlanToBeginning,
   setDailyRepeatCount,
   setDailyUnitPace,
+  startNextDayNow,
   stepBackToPreviousHalfHizbDay,
   type ContinuousPlanConfig,
   type DailyRepeatCount,
@@ -97,6 +100,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [logs, setLogs] = useState<ReviewLogRecord[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [tuneOpen, setTuneOpen] = useState(false);
+  const [todayGateOpen, setTodayGateOpen] = useState(false);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [editingSlot, setEditingSlot] = useState<DailySlotId | null>(null);
   const now = useMinutesNow();
@@ -143,6 +147,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const segment = schedule.todaySegment;
   const total = schedule.dailySlotTasks.length;
   const allDone = total > 0 && schedule.dailyCompletedCount === total;
+  const remainingSummary = useMemo(() => getRemainingTodayRoundsSummary(schedule), [schedule]);
 
   const stations: DayStation[] = TASK_SLOT_ORDER.filter((slotId) =>
     schedule.dailySlotTasks.some((t) => t.slotId === slotId),
@@ -228,6 +233,38 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       listeningContext: 'driving',
       labelAr: segment.shortCodeAr,
     });
+  };
+
+  const handleCompleteRemainingToday = async () => {
+    setTodayGateOpen(false);
+    if (remainingSummary.remainingNewSegmentRounds > 0) {
+      await audioEngine.playHalfHizb(segment.startHalfHizb, segment.spanHalfHizbs, undefined, {
+        repeatCount: remainingSummary.remainingNewSegmentRounds,
+        labelAr: segment.shortCodeAr,
+      });
+      toast(`بدأ تشغيل باقي جولات اليوم (${remainingSummary.remainingLabelAr}) على ${segment.shortCodeAr}.`);
+      return;
+    }
+    const firstReview = remainingSummary.remainingReviewTasks[0];
+    if (firstReview) {
+      await audioEngine.playHalfHizb(firstReview.startHalfHizb, firstReview.spanHalfHizbs, undefined, {
+        repeatCount: 1,
+        labelAr: shortTaskTitle(firstReview.title),
+      });
+      toast(`بدأ تشغيل المراجعة المتبقية: ${shortTaskTitle(firstReview.title)}.`);
+    }
+  };
+
+  const handleContinueToNextDay = async () => {
+    const updated = await startNextDayNow(plan, segment, remainingSummary.allCompleted);
+    setPlan(updated);
+    setTodayGateOpen(false);
+    onPlanMutated();
+    toast(
+      remainingSummary.allCompleted
+        ? 'تم فتح مهام اليوم التالي — بالتوفيق في وردك الجديد.'
+        : 'تم الانتقال إلى مهام اليوم التالي.',
+    );
   };
 
   const handleSelectUnit = async (span: DailyHalfHizbSpan) => {
@@ -368,6 +405,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 اقرأ
               </Button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setTodayGateOpen(true)}
+              className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-2xl bg-white/10 px-4 py-2.5 text-start text-sm text-on-ground hover:bg-white/16"
+            >
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <CalendarCheck className="size-4 shrink-0 text-accent" />
+                <span className="font-semibold">اليوم</span>
+                <span className="tabular truncate text-xs text-on-ground-2">
+                  • {remainingSummary.remainingLabelAr}
+                </span>
+              </span>
+              <ChevronLeft className="size-4 shrink-0 text-on-ground-2" />
+            </button>
 
             <div className="tabular mt-4 flex items-center justify-between gap-3 text-[13px] text-on-ground-2">
               <p>
@@ -670,6 +722,99 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </Section>
       </div>
+
+      {/* Today check: Continue to next day OR finish remaining rounds according to plan */}
+      <Sheet
+        open={todayGateOpen}
+        onClose={() => setTodayGateOpen(false)}
+        title={remainingSummary.allCompleted ? 'أتممت جولات اليوم' : 'هل تتابع أم تكمل اليوم؟'}
+      >
+        {remainingSummary.allCompleted ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-primary-soft p-4">
+              <p className="text-sm font-semibold text-primary-ink">
+                أتممت جميع جولات اليوم ({remainingSummary.totalPlannedTasks}/{remainingSummary.totalPlannedTasks}) بحمد الله
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                مهام اليوم التالي تفتح تلقائياً غداً، أو يمكنك البدء بها الآن مباشرة.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <Button size="lg" onClick={() => void handleContinueToNextDay()}>
+                ابدأ اليوم التالي الآن
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                icon={<Play className="size-4 fill-current" />}
+                onClick={() => {
+                  setTodayGateOpen(false);
+                  void audioEngine.playHalfHizb(segment.startHalfHizb, segment.spanHalfHizbs, undefined, {
+                    repeatCount: 1,
+                    labelAr: segment.shortCodeAr,
+                  });
+                }}
+              >
+                استمع جولة إضافية لورد اليوم ({segment.shortCodeAr})
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-accent-soft p-4">
+              <p className="text-sm font-semibold text-ink">
+                لم تُكمل جولات اليوم بعد — هل تتابع لليوم التالي أم تكمل باقي جولاتك؟
+              </p>
+              <p className="tabular mt-1 text-xs leading-relaxed text-ink-2">
+                خطتك: {schedule.unitOption.labelAr} • {schedule.dayOneRepeats} مرات يومياً ({remainingSummary.remainingLabelAr} • نحو{' '}
+                {formatDuration(remainingSummary.remainingMinutes)})
+              </p>
+            </div>
+
+            <div>
+              <h3 className="mb-2 text-xs font-semibold text-ink-2">
+                باقي جولات الاستماع اليوم ({remainingSummary.remainingTasks.length})
+              </h3>
+              <ul className="card divide-y divide-line overflow-hidden">
+                {remainingSummary.remainingTasks.map((task) => (
+                  <li key={task.id} className="flex items-center gap-3 px-3.5 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{shortTaskTitle(task.title)}</p>
+                      <p className="tabular text-xs text-ink-2">
+                        {task.slotLabelAr} • {formatDuration(task.estimatedMin)}
+                      </p>
+                    </div>
+                    <IconButton
+                      label={`شغّل: ${shortTaskTitle(task.title)}`}
+                      onClick={() => {
+                        setTodayGateOpen(false);
+                        void handlePlaySlot(task);
+                      }}
+                      className="bg-primary-soft text-primary-ink"
+                    >
+                      <Play className="size-4 fill-current" />
+                    </IconButton>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <Button
+                size="lg"
+                icon={<Play className="size-4 fill-current" />}
+                onClick={() => void handleCompleteRemainingToday()}
+              >
+                أكمل باقي جولات الاستماع ({remainingSummary.remainingLabelAr})
+              </Button>
+              <Button variant="outline" size="lg" onClick={() => void handleContinueToNextDay()}>
+                المتابعة والانتقال لليوم التالي
+              </Button>
+            </div>
+          </div>
+        )}
+      </Sheet>
 
       {/* Tune today's wird */}
       <Sheet

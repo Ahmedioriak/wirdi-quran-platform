@@ -28,17 +28,20 @@ import {
 import {
   applyTaskCompletionToPlan,
   buildContinuousSchedule,
+  buildNextDayPlanTransition,
   createDefaultContinuousPlan,
   DAILY_REPEAT_OPTIONS,
   DAILY_UNIT_OPTIONS,
   getDailyUnitTimeProjection,
   getDayKey,
   getDueReviewSegmentsForDay,
+  getRemainingTodayRoundsSummary,
   getSegmentForDayIndex,
   getSpacedRepeatSchedule,
   HALF_HIZB_REPEAT_SCHEDULE,
   reconcileProgressLedger,
   recordHalfHizbRangeInPlan,
+  type ContinuousPlanConfig,
 } from '../src/services/continuousPlan';
 import {
   buildDailyTasksIcsCalendar,
@@ -604,5 +607,48 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
         completedSegmentRounds: 2,
       }),
     ).toBe('يعيد حزب 1 • الجولة 3 (أكملت مرتين)');
+
+    // Finite remaining-rounds indicator (e.g., 3 remaining rounds from a 5-repeat plan)
+    expect(
+      formatWirdLoopStatusAr({
+        activeWirdLabelAr: 'نصف حزب 1',
+        repeatCount: 3,
+        currentRepeatIteration: 1,
+        completedSegmentRounds: 0,
+      }),
+    ).toBe('تكرار نصف حزب 1 • الجولة 1 من 3');
+
+    expect(
+      formatWirdLoopStatusAr({
+        activeWirdLabelAr: 'نصف حزب 1',
+        repeatCount: 3,
+        currentRepeatIteration: 2,
+        completedSegmentRounds: 1,
+      }),
+    ).toBe('يعيد نصف حزب 1 • الجولة 2 من 3 (أكملت مرة واحدة)');
+  });
+
+  it('computes exact remaining listening rounds for the Today button and handles explicit next-day transition', () => {
+    const day1 = new Date(2026, 11, 28, 9, 0, 0);
+    let plan: ContinuousPlanConfig = { ...createDefaultContinuousPlan(day1), dayOneRepeats: 5 };
+    const sched0 = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: day1 });
+
+    // Complete 2 of 5 rounds -> exactly 3 rounds remain according to plan
+    plan = applyTaskCompletionToPlan(plan, sched0.dailySlotTasks[0], sched0.dailySlotTasks, day1).plan;
+    plan = applyTaskCompletionToPlan(plan, sched0.dailySlotTasks[1], sched0.dailySlotTasks, day1).plan;
+
+    const schedPartial = buildContinuousSchedule({ plan, cards: [], logs: [], liveSessionListenSec: 0, now: day1 });
+    const rem = getRemainingTodayRoundsSummary(schedPartial);
+    expect(rem.allCompleted).toBe(false);
+    expect(rem.completedTasks).toBe(2);
+    expect(rem.remainingNewSegmentRounds).toBe(3);
+    expect(rem.remainingTasks).toHaveLength(3);
+    expect(rem.remainingLabelAr).toBe('بقي 3 جولات من 5');
+
+    // User chooses "المتابعة والانتقال لليوم التالي" -> moves immediately to Day 2 (ن2)
+    const moved = buildNextDayPlanTransition(plan, schedPartial.todaySegment, false, day1);
+    const schedNext = buildContinuousSchedule({ plan: moved, cards: [], logs: [], liveSessionListenSec: 0, now: day1 });
+    expect(schedNext.dayIndex).toBe(1);
+    expect(schedNext.todaySegment.startHalfHizb).toBe(2);
   });
 });

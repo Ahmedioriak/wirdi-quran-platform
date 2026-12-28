@@ -1234,6 +1234,138 @@ export async function markPeriodTaskCompleted(
   return updated;
 }
 
+export interface RemainingRoundsSummary {
+  totalPlannedTasks: number;
+  completedTasks: number;
+  remainingTasks: DailySlotTask[];
+  remainingNewSegmentRounds: number;
+  totalNewSegmentRounds: number;
+  remainingReviewTasks: DailySlotTask[];
+  remainingMinutes: number;
+  allCompleted: boolean;
+  remainingLabelAr: string;
+}
+
+function formatRoundsCountAr(n: number): string {
+  if (n <= 0) return '0 جولات';
+  if (n === 1) return 'جولة واحدة';
+  if (n === 2) return 'جولتان';
+  if (n <= 10) return `${n} جولات`;
+  return `${n} جولة`;
+}
+
+function formatReviewsCountAr(n: number): string {
+  if (n <= 0) return '';
+  if (n === 1) return 'مراجعة واحدة';
+  if (n === 2) return 'مراجعتان';
+  if (n <= 10) return `${n} مراجعات`;
+  return `${n} مراجعة`;
+}
+
+/**
+ * Computes the exact remaining listening rounds for today based on the user's chosen daily plan
+ * (new-segment repeats + any due spaced-repetition reviews).
+ */
+export function getRemainingTodayRoundsSummary(
+  schedule: Pick<ContinuousScheduleSummary, 'dailySlotTasks' | 'dayOneRepeats'>,
+): RemainingRoundsSummary {
+  const newSegmentTasks = schedule.dailySlotTasks.filter((t) => t.stageBadgeAr.startsWith('اليوم الأول'));
+  const reviewTasks = schedule.dailySlotTasks.filter((t) => !t.stageBadgeAr.startsWith('اليوم الأول'));
+
+  const remainingNewTasks = newSegmentTasks.filter((t) => !t.completed);
+  const remainingReviewTasks = reviewTasks.filter((t) => !t.completed);
+  const remainingTasks = schedule.dailySlotTasks.filter((t) => !t.completed);
+  const completedTasks = schedule.dailySlotTasks.length - remainingTasks.length;
+  const remainingMinutes = remainingTasks.reduce((acc, t) => acc + t.estimatedMin, 0);
+  const allCompleted = schedule.dailySlotTasks.length > 0 && remainingTasks.length === 0;
+
+  let remainingLabelAr: string;
+  if (allCompleted) {
+    remainingLabelAr = 'أتممت جميع جولات اليوم';
+  } else if (remainingNewTasks.length > 0 && remainingReviewTasks.length > 0) {
+    remainingLabelAr = `بقي ${formatRoundsCountAr(remainingNewTasks.length)} + ${formatReviewsCountAr(remainingReviewTasks.length)}`;
+  } else if (remainingNewTasks.length > 0) {
+    remainingLabelAr =
+      remainingNewTasks.length === 1
+        ? `بقيت جولة واحدة من ${schedule.dayOneRepeats}`
+        : remainingNewTasks.length === 2
+          ? `بقيت جولتان من ${schedule.dayOneRepeats}`
+          : `بقي ${remainingNewTasks.length} جولات من ${schedule.dayOneRepeats}`;
+  } else {
+    remainingLabelAr = `بقي ${formatReviewsCountAr(remainingReviewTasks.length)} للمراجعة`;
+  }
+
+  return {
+    totalPlannedTasks: schedule.dailySlotTasks.length,
+    completedTasks,
+    remainingTasks,
+    remainingNewSegmentRounds: remainingNewTasks.length,
+    totalNewSegmentRounds: schedule.dayOneRepeats,
+    remainingReviewTasks,
+    remainingMinutes,
+    allCompleted,
+    remainingLabelAr,
+  };
+}
+
+/**
+ * Explicitly advances to the next journey day right now (when the user clicks "اليوم"
+ * and confirms moving forward to the next day, either after completing today or choosing to continue).
+ */
+export function buildNextDayPlanTransition(
+  plan: ContinuousPlanConfig,
+  todaySegment: SegmentRangeMeta,
+  allCompletedToday: boolean,
+  now = new Date(),
+): ContinuousPlanConfig {
+  const todayKey = getDayKey(now);
+  const currentDayIdx = computeActiveDayIndex(plan, todayKey);
+  const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
+
+  // Case 1: Today was already 100% finished — simply unlock tomorrow's day now without double-counting!
+  if (allCompletedToday || plan.lastCompletedCalendarKey === todayKey) {
+    return {
+      ...plan,
+      lastCompletedCalendarKey: null,
+      activeDayStartedOnKey: todayKey,
+      updatedAt: now.getTime(),
+    };
+  }
+
+  // Case 2: User explicitly chose to move on ("المتابعة لليوم التالي") before finishing all of today's tasks
+  let nextPlan: ContinuousPlanConfig = {
+    ...plan,
+    completedDaysCount: Math.max(0, Math.trunc(plan.completedDaysCount ?? 0)) + 1,
+    lastCompletedCalendarKey: null,
+    activeDayStartedOnKey: todayKey,
+    updatedAt: now.getTime(),
+  };
+
+  if (ledger.hasLedgerHistory) {
+    nextPlan = recordHalfHizbRangeInPlan(
+      nextPlan,
+      todaySegment.startHalfHizb,
+      todaySegment.spanHalfHizbs,
+      'manual',
+      now,
+      currentDayIdx,
+    );
+  }
+
+  return nextPlan;
+}
+
+export async function startNextDayNow(
+  plan: ContinuousPlanConfig,
+  todaySegment: SegmentRangeMeta,
+  allCompletedToday: boolean,
+  now = new Date(),
+): Promise<ContinuousPlanConfig> {
+  const updated = buildNextDayPlanTransition(plan, todaySegment, allCompletedToday, now);
+  await saveContinuousPlan(updated);
+  return updated;
+}
+
 export async function advanceToNextHalfHizbDay(
   plan: ContinuousPlanConfig,
 ): Promise<ContinuousPlanConfig> {

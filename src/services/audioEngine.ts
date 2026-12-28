@@ -50,12 +50,18 @@ export function formatWirdLoopStatusAr(snapshot: Pick<
   'activeWirdLabelAr' | 'repeatCount' | 'currentRepeatIteration' | 'completedSegmentRounds'
 >): string | null {
   if (!snapshot.activeWirdLabelAr) return null;
-  const looping = snapshot.repeatCount === 0 || snapshot.repeatCount > 1;
-  if (!looping && snapshot.completedSegmentRounds === 0) return null;
+  const isInfinite = snapshot.repeatCount === 0;
+  const isFiniteMulti = snapshot.repeatCount > 1;
+  if (!isInfinite && !isFiniteMulti && snapshot.completedSegmentRounds === 0) return null;
+
+  const roundTag = isFiniteMulti
+    ? `الجولة ${snapshot.currentRepeatIteration} من ${snapshot.repeatCount}`
+    : `الجولة ${snapshot.currentRepeatIteration}`;
+
   if (snapshot.completedSegmentRounds === 0) {
-    return `تكرار ${snapshot.activeWirdLabelAr} • الجولة ${snapshot.currentRepeatIteration}`;
+    return `تكرار ${snapshot.activeWirdLabelAr} • ${roundTag}`;
   }
-  return `يعيد ${snapshot.activeWirdLabelAr} • الجولة ${snapshot.currentRepeatIteration} (${formatCompletedRoundsAr(snapshot.completedSegmentRounds)})`;
+  return `يعيد ${snapshot.activeWirdLabelAr} • ${roundTag} (${formatCompletedRoundsAr(snapshot.completedSegmentRounds)})`;
 }
 
 export interface AyahQueueItem {
@@ -711,6 +717,7 @@ class SmartQuranAudioEngine {
     startVerseKey?: string,
     options?: {
       autoLoop?: boolean;
+      repeatCount?: number;
       listeningContext?: ListeningContextMode;
       labelAr?: string;
       preserveLoopCounters?: boolean;
@@ -720,10 +727,16 @@ class SmartQuranAudioEngine {
     const items = getAyahKeysForHalfHizbRange(meta.startHalfHizb, spanHalfHizbs);
     const prevRound = options?.preserveLoopCounters ? this.state.currentRepeatIteration : 1;
     const prevCompleted = options?.preserveLoopCounters ? this.state.completedSegmentRounds : 0;
+    const nextRepeatCount =
+      typeof options?.repeatCount === 'number'
+        ? Math.max(0, Math.trunc(options.repeatCount))
+        : options?.autoLoop
+          ? 0
+          : this.state.repeatCount;
 
     this.state = {
       ...this.state,
-      repeatCount: options?.autoLoop ? 0 : this.state.repeatCount,
+      repeatCount: nextRepeatCount,
       activeWirdLabelAr: options?.labelAr ?? meta.shortCodeAr,
       activeListeningContext: options?.listeningContext ?? null,
       activeWirdHalfHizb: { startHalfHizb: meta.startHalfHizb, spanHalfHizbs },
