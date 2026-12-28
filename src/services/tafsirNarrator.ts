@@ -8,7 +8,141 @@
 
 import { getSpokenTafsirForRange } from './tafsirService';
 
-export type TtsProviderUsed = 'local-disk' | 'offline-cache' | 'google-tts' | 'device-tts' | 'visual';
+export type TtsProviderUsed =
+  | 'google-cloud-tts'
+  | 'local-disk'
+  | 'offline-cache'
+  | 'google-tts'
+  | 'device-tts'
+  | 'visual';
+
+export interface GoogleTtsVoiceOption {
+  id: string;
+  labelAr: string;
+  tier: 'cloud_hd' | 'cloud_wavenet' | 'free';
+  gender: 'male' | 'female';
+  hintAr: string;
+}
+
+export const GOOGLE_TTS_VOICES: readonly GoogleTtsVoiceOption[] = [
+  {
+    id: 'ar-XA-Chirp3-HD-Charon',
+    labelAr: 'Google Chirp 3 HD — شارون (رجالي طبيعي جداً)',
+    tier: 'cloud_hd',
+    gender: 'male',
+    hintAr: 'أقرب لصوت إنسان حقيقي في السرد والقصص',
+  },
+  {
+    id: 'ar-XA-Chirp3-HD-Fenrir',
+    labelAr: 'Google Chirp 3 HD — فنرير (رجالي عميق)',
+    tier: 'cloud_hd',
+    gender: 'male',
+    hintAr: 'نبرة رخيمة وواضحة للشرح والتدبّر',
+  },
+  {
+    id: 'ar-XA-Chirp3-HD-Orus',
+    labelAr: 'Google Chirp 3 HD — أوروس (رجالي هادئ)',
+    tier: 'cloud_hd',
+    gender: 'male',
+    hintAr: 'إلقاء هادئ ومتزن بعد التلاوة',
+  },
+  {
+    id: 'ar-XA-Chirp3-HD-Aoede',
+    labelAr: 'Google Chirp 3 HD — أويدي (نسائي طبيعي)',
+    tier: 'cloud_hd',
+    gender: 'female',
+    hintAr: 'صوت نسائي واضح وطبيعي',
+  },
+  {
+    id: 'ar-XA-Wavenet-B',
+    labelAr: 'Google WaveNet B (رجالي فصيح)',
+    tier: 'cloud_wavenet',
+    gender: 'male',
+    hintAr: 'مجاني حتى مليون حرف/شهر في Google Cloud',
+  },
+  {
+    id: 'ar-XA-Wavenet-C',
+    labelAr: 'Google WaveNet C (رجالي هادئ)',
+    tier: 'cloud_wavenet',
+    gender: 'male',
+    hintAr: 'نطق عربي فصيح مستقر',
+  },
+  {
+    id: 'ar-XA-Wavenet-A',
+    labelAr: 'Google WaveNet A (نسائي فصيح)',
+    tier: 'cloud_wavenet',
+    gender: 'female',
+    hintAr: 'واضح وسلس',
+  },
+  {
+    id: 'ar-XA-Wavenet-D',
+    labelAr: 'Google WaveNet D (نسائي واضح)',
+    tier: 'cloud_wavenet',
+    gender: 'female',
+    hintAr: 'مناسب للتعليم والمراجعة',
+  },
+  {
+    id: 'google-free',
+    labelAr: 'صوت Google المجاني (يعمل فوراً بلا مفتاح)',
+    tier: 'free',
+    gender: 'female',
+    hintAr: 'يعمل مباشرة مجاناً مع الحفظ المحلي على الجهاز',
+  },
+] as const;
+
+const LS_VOICE_KEY = 'yusr_google_tts_voice_v1';
+const LS_CLOUD_KEY = 'yusr_google_tts_api_key_v1';
+
+export function getSavedGoogleTtsVoice(): string {
+  if (typeof window === 'undefined') return 'ar-XA-Chirp3-HD-Charon';
+  try {
+    const raw = window.localStorage.getItem(LS_VOICE_KEY);
+    if (raw && GOOGLE_TTS_VOICES.some((v) => v.id === raw)) return raw;
+  } catch {
+    // ignore
+  }
+  return 'ar-XA-Chirp3-HD-Charon';
+}
+
+export function saveGoogleTtsVoice(voiceId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LS_VOICE_KEY, voiceId);
+  } catch {
+    // ignore
+  }
+}
+
+export function getSavedGoogleCloudTtsKey(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(LS_CLOUD_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveGoogleCloudTtsKey(apiKey: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const clean = apiKey.trim();
+    if (clean) window.localStorage.setItem(LS_CLOUD_KEY, clean);
+    else window.localStorage.removeItem(LS_CLOUD_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function checkServerGoogleCloudTtsStatus(): Promise<{ googleCloudConfigured: boolean }> {
+  try {
+    const res = await fetch('/api/tts?status=1', { cache: 'no-cache' });
+    if (!res.ok) return { googleCloudConfigured: false };
+    const json = (await res.json()) as { googleCloudConfigured?: boolean };
+    return { googleCloudConfigured: Boolean(json.googleCloudConfigured) };
+  } catch {
+    return { googleCloudConfigured: false };
+  }
+}
 
 export const OFFLINE_TTS_CACHE_NAME = 'yusr-tts-audio-v1';
 
@@ -64,8 +198,9 @@ export function supportsArabicTts(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 }
 
-export function buildGoogleTtsUrl(chunk: string, lang = 'ar'): string {
-  return `/api/tts?lang=${encodeURIComponent(lang)}&q=${encodeURIComponent(chunk.slice(0, 195))}`;
+export function buildGoogleTtsUrl(chunk: string, lang = 'ar', voiceId?: string): string {
+  const v = voiceId || getSavedGoogleTtsVoice();
+  return `/api/tts?lang=${encodeURIComponent(lang)}&voice=${encodeURIComponent(v)}&q=${encodeURIComponent(chunk.slice(0, 195))}`;
 }
 
 export function splitArabicIntoSpeechChunks(text: string, maxChunkLen = 170): string[] {
@@ -253,11 +388,16 @@ class GoogleArabicTafsirNarrator {
    *  2) Permanent Browser Cache Storage (`yusr-tts-audio-v1` — 100% offline!)
    *  3) Live `/api/tts` (and permanently saves it into `yusr-tts-audio-v1`)
    */
-  public async fetchAndCacheGoogleTtsChunk(chunk: string): Promise<{ blob: Blob; fromCache: boolean } | null> {
-    const ramHit = this.chunkBlobCache.get(chunk);
-    if (ramHit) return { blob: ramHit, fromCache: true };
+  public async fetchAndCacheGoogleTtsChunk(
+    chunk: string,
+    voiceOverride?: string,
+  ): Promise<{ blob: Blob; fromCache: boolean; provider: TtsProviderUsed } | null> {
+    const voiceId = voiceOverride || getSavedGoogleTtsVoice();
+    const cacheKey = `${voiceId}::${chunk}`;
+    const ramHit = this.chunkBlobCache.get(cacheKey);
+    if (ramHit) return { blob: ramHit, fromCache: true, provider: 'offline-cache' };
 
-    const url = buildGoogleTtsUrl(chunk, 'ar');
+    const url = buildGoogleTtsUrl(chunk, 'ar', voiceId);
 
     // Check permanent browser offline Cache Storage first (works even in Airplane Mode!)
     if (typeof caches !== 'undefined') {
@@ -267,8 +407,8 @@ class GoogleArabicTafsirNarrator {
         if (cachedRes && cachedRes.ok) {
           const blob = await cachedRes.blob();
           if (blob && blob.size >= 200) {
-            this.rememberInRam(chunk, blob);
-            return { blob, fromCache: true };
+            this.rememberInRam(cacheKey, blob);
+            return { blob, fromCache: true, provider: 'offline-cache' };
           }
         }
       } catch {
@@ -281,10 +421,16 @@ class GoogleArabicTafsirNarrator {
     }
 
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      const userKey = getSavedGoogleCloudTtsKey();
+      const headers: Record<string, string> = {};
+      if (userKey) headers['x-google-tts-key'] = userKey;
+
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(12_000) });
       if (!res.ok) return null;
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('audio')) return null;
+      const hdrProvider = res.headers.get('x-tts-provider') || '';
+      const provider: TtsProviderUsed = hdrProvider === 'google-cloud-tts' ? 'google-cloud-tts' : 'google-tts';
 
       // Save permanently into browser Cache Storage before reading body
       if (typeof caches !== 'undefined') {
@@ -298,8 +444,8 @@ class GoogleArabicTafsirNarrator {
 
       const blob = await res.blob();
       if (!blob || blob.size < 200) return null;
-      this.rememberInRam(chunk, blob);
-      return { blob, fromCache: false };
+      this.rememberInRam(cacheKey, blob);
+      return { blob, fromCache: false, provider };
     } catch {
       return null;
     }
@@ -430,8 +576,13 @@ class GoogleArabicTafsirNarrator {
     const runId = this.activeRunId;
     const rate = Math.max(0.75, Math.min(1.5, options?.rate ?? 1));
 
+    const selectedVoice = getSavedGoogleTtsVoice();
+    const hasCustomCloudKey = Boolean(getSavedGoogleCloudTtsKey());
+    const useDiskFreePack = !hasCustomCloudKey || selectedVoice === 'google-free';
+
     // Tier 0: Local pre-downloaded Google TTS MP3 on disk (instant & 100% offline!)
     if (
+      useDiskFreePack &&
       typeof window !== 'undefined' &&
       typeof Audio !== 'undefined' &&
       options?.surah &&
@@ -466,8 +617,8 @@ class GoogleArabicTafsirNarrator {
 
     // Tier 1: Permanent Browser Offline Cache + Live Google TTS MP3 (`/api/tts`)
     if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
-      let nextChunkPromise: Promise<{ blob: Blob; fromCache: boolean } | null> | null =
-        this.fetchAndCacheGoogleTtsChunk(chunks[0]);
+      let nextChunkPromise: Promise<{ blob: Blob; fromCache: boolean; provider: TtsProviderUsed } | null> | null =
+        this.fetchAndCacheGoogleTtsChunk(chunks[0], selectedVoice);
       let googleSucceededAll = true;
 
       for (let i = 0; i < chunks.length; i++) {
@@ -475,14 +626,15 @@ class GoogleArabicTafsirNarrator {
         const result = await nextChunkPromise;
         if (runId !== this.activeRunId) return false;
 
-        nextChunkPromise = i + 1 < chunks.length ? this.fetchAndCacheGoogleTtsChunk(chunks[i + 1]) : null;
+        nextChunkPromise =
+          i + 1 < chunks.length ? this.fetchAndCacheGoogleTtsChunk(chunks[i + 1], selectedVoice) : null;
 
         if (!result?.blob) {
           googleSucceededAll = false;
           break;
         }
 
-        this.lastProvider = result.fromCache ? 'offline-cache' : 'google-tts';
+        this.lastProvider = result.provider;
         const played = await this.playAudioUrlOrBlob(result.blob, rate, runId);
         if (runId !== this.activeRunId) return false;
         if (!played) {

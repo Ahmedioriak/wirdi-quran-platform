@@ -3,6 +3,7 @@ import {
   BookOpen,
   Download,
   HardDriveDownload,
+  KeyRound,
   MessageSquareText,
   Pause,
   Play,
@@ -25,8 +26,14 @@ import {
   type TafsirNarrationFrequency,
 } from '../services/audioEngine';
 import {
+  checkServerGoogleCloudTtsStatus,
   clearOfflineTafsirCache,
   getOfflineTafsirCacheStats,
+  getSavedGoogleCloudTtsKey,
+  getSavedGoogleTtsVoice,
+  GOOGLE_TTS_VOICES,
+  saveGoogleCloudTtsKey,
+  saveGoogleTtsVoice,
   tafsirNarrator,
   type BulkDownloadProgress,
   type OfflineTafsirCacheStats,
@@ -55,6 +62,10 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
   const [selectedSurah, setSelectedSurah] = useState<number>(audioSnap.surahNumber || 2);
   const [selectedAyah, setSelectedAyah] = useState<number>(audioSnap.ayahNumber || 1);
   const [storyQuery, setStoryQuery] = useState('');
+  const [selectedVoice, setSelectedVoice] = useState<string>(() => getSavedGoogleTtsVoice());
+  const [cloudKeyInput, setCloudKeyInput] = useState<string>(() => getSavedGoogleCloudTtsKey());
+  const [serverHasCloudKey, setServerHasCloudKey] = useState<boolean>(false);
+  const [showKeyBox, setShowKeyBox] = useState<boolean>(false);
   const [cacheStats, setCacheStats] = useState<OfflineTafsirCacheStats>({
     browserCachedClips: 0,
     diskDownloadedAyahs: 0,
@@ -63,6 +74,12 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
   const [downloadingLabel, setDownloadingLabel] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const cloudVoicesActive = serverHasCloudKey || Boolean(cloudKeyInput.trim());
+  const activeVoiceObj = useMemo(
+    () => GOOGLE_TTS_VOICES.find((v) => v.id === selectedVoice) ?? GOOGLE_TTS_VOICES[0],
+    [selectedVoice],
+  );
+
   const refreshCacheStats = async () => {
     setCacheStats(await getOfflineTafsirCacheStats());
   };
@@ -70,6 +87,10 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
   useEffect(() => {
     void refreshCacheStats();
   }, [audioSnap.isNarratingTafsir]);
+
+  useEffect(() => {
+    void checkServerGoogleCloudTtsStatus().then((st) => setServerHasCloudKey(st.googleCloudConfigured));
+  }, []);
 
   const surahInfo = useMemo(() => getSurahInfo(selectedSurah), [selectedSurah]);
 
@@ -290,6 +311,106 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
             }}
           />
           <div className="space-y-4 p-4">
+            {/* Google TTS Voice Selector */}
+            <div>
+              <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <label htmlFor="google-tts-voice-select" className="text-sm font-medium">
+                  صوت Google TTS
+                </label>
+                <span className="text-[11px] font-medium text-primary-ink">
+                  {cloudVoicesActive ? 'Google Cloud مفعّل ✓' : 'يعمل بصوت Google المجاني'}
+                </span>
+              </div>
+              <select
+                id="google-tts-voice-select"
+                value={selectedVoice}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSelectedVoice(next);
+                  saveGoogleTtsVoice(next);
+                  const opt = GOOGLE_TTS_VOICES.find((v) => v.id === next);
+                  if (opt && opt.tier !== 'free' && !cloudVoicesActive) {
+                    setShowKeyBox(true);
+                    toast('تم حفظ اختيار الصوت — أضف مفتاح Google Cloud TTS لتفعيل أصوات Chirp 3 HD / WaveNet.');
+                  } else {
+                    toast(`تم اختيار ${opt?.labelAr || 'صوت Google TTS'}.`);
+                  }
+                }}
+                className="field w-full"
+              >
+                {GOOGLE_TTS_VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.labelAr}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-2">
+                {activeVoiceObj.hintAr}
+                {activeVoiceObj.tier !== 'free' && !cloudVoicesActive ? (
+                  <>
+                    {' '}
+                    —{' '}
+                    <button
+                      type="button"
+                      onClick={() => setShowKeyBox((v) => !v)}
+                      className="font-medium text-primary-ink underline underline-offset-2"
+                    >
+                      أضف مفتاح Google Cloud لتفعيله
+                    </button>
+                  </>
+                ) : null}
+              </p>
+
+              {showKeyBox || (!cloudVoicesActive && activeVoiceObj.tier !== 'free') ? (
+                <div className="mt-3 space-y-2 rounded-2xl bg-canvas p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                      <KeyRound className="size-3.5 text-primary" />
+                      مفتاح Google Cloud Text-to-Speech API
+                    </span>
+                    {showKeyBox ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowKeyBox(false)}
+                        className="text-xs text-ink-2 hover:text-ink"
+                      >
+                        إخفاء
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-ink-2">
+                    يُحفظ في جهازك فقط (أو أضفه في Vercel باسم <code>GOOGLE_TTS_API_KEY</code>) لتفعيل جميع أصوات
+                    Google الطبيعية (Chirp 3 HD وWaveNet — مليون حرف مجاناً شهرياً). وبدونه يعمل صوت Google المجاني
+                    تلقائياً.
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      dir="ltr"
+                      value={cloudKeyInput}
+                      onChange={(e) => setCloudKeyInput(e.target.value)}
+                      placeholder="AIzaSy..."
+                      aria-label="مفتاح Google Cloud TTS API"
+                      className="field min-w-0 flex-1 text-xs"
+                    />
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        saveGoogleCloudTtsKey(cloudKeyInput);
+                        toast(
+                          cloudKeyInput.trim()
+                            ? 'تم حفظ مفتاح Google Cloud TTS — جرّب صوت الشرح الآن!'
+                            : 'تم مسح المفتاح والعودة لصوت Google المجاني.',
+                        );
+                      }}
+                    >
+                      حفظ
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
             <div>
               <span className="mb-2 block text-sm font-medium">متى ينطق الشرح؟</span>
               <Segmented

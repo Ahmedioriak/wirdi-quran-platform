@@ -69,42 +69,91 @@ function serveLocalAudioPlugin(): Plugin {
     // Local Google Arabic TTS endpoint matching Vercel's `/api/tts` serverless function
     if (reqUrl === '/api/tts') {
       const parsed = new URL(rawUrl, 'http://127.0.0.1');
-      const text = (parsed.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      const text = (parsed.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 260);
       const lang = (parsed.searchParams.get('lang') || 'ar').replace(/[^a-zA-Z-]/g, '') || 'ar';
+      const voice = (parsed.searchParams.get('voice') || 'ar-XA-Chirp3-HD-Charon').trim();
+      const headerKey = String(req.headers['x-google-tts-key'] || '').trim();
+      const serverKey = (process.env.GOOGLE_TTS_API_KEY || '').trim();
+      const effectiveKey = headerKey || serverKey;
+
+      if (parsed.searchParams.get('status') === '1') {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ googleCloudConfigured: Boolean(serverKey), freeGoogleTtsAvailable: true }));
+        return;
+      }
+
       if (!text) {
         res.statusCode = 400;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.end(JSON.stringify({ error: 'Missing q parameter' }));
         return;
       }
-      const googleUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(lang)}&client=tw-ob&q=${encodeURIComponent(text)}`;
-      fetch(googleUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-          Accept: 'audio/mpeg, audio/*;q=0.9, */*;q=0.8',
-        },
-      })
-        .then(async (upstream) => {
-          const ct = upstream.headers.get('content-type') || '';
-          if (!upstream.ok || !ct.includes('audio')) {
-            res.statusCode = 502;
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(JSON.stringify({ error: 'Google TTS unavailable' }));
-            return;
-          }
-          const buf = Buffer.from(await upstream.arrayBuffer());
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'audio/mpeg');
-          res.setHeader('Content-Length', String(buf.byteLength));
-          res.setHeader('Cache-Control', 'public, max-age=86400');
-          res.setHeader('X-TTS-Provider', 'google-tts');
-          res.end(buf);
-        })
-        .catch(() => {
+
+      const sendGoogleFree = async () => {
+        const googleUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(lang)}&client=tw-ob&q=${encodeURIComponent(text.slice(0, 195))}`;
+        const upstream = await fetch(googleUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            Accept: 'audio/mpeg, audio/*;q=0.9',
+          },
+        });
+        const ct = upstream.headers.get('content-type') || '';
+        if (!upstream.ok || !ct.includes('audio')) {
           res.statusCode = 502;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ error: 'Google TTS fetch failed' }));
-        });
+          res.end(JSON.stringify({ error: 'Google TTS unavailable' }));
+          return;
+        }
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Content-Length', String(buf.byteLength));
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('X-TTS-Provider', 'google-tts-free');
+        res.setHeader('X-TTS-Voice', 'google-free');
+        res.end(buf);
+      };
+
+      (async () => {
+        if (effectiveKey && voice !== 'google-free') {
+          try {
+            const cloudRes = await fetch(
+              `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(effectiveKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  input: { text },
+                  voice: { languageCode: 'ar-XA', name: voice },
+                  audioConfig: { audioEncoding: 'MP3', speakingRate: 1.0 },
+                }),
+              },
+            );
+            if (cloudRes.ok) {
+              const json = (await cloudRes.json()) as { audioContent?: string };
+              if (json.audioContent) {
+                const buf = Buffer.from(json.audioContent, 'base64');
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'audio/mpeg');
+                res.setHeader('Content-Length', String(buf.byteLength));
+                res.setHeader('Cache-Control', 'private, max-age=86400');
+                res.setHeader('X-TTS-Provider', 'google-cloud-tts');
+                res.setHeader('X-TTS-Voice', voice);
+                res.end(buf);
+                return;
+              }
+            }
+          } catch {
+            // Fall through to free Google TTS
+          }
+        }
+        await sendGoogleFree();
+      })().catch(() => {
+        res.statusCode = 502;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: 'Google TTS fetch failed' }));
+      });
       return;
     }
 

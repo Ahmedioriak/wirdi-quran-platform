@@ -830,7 +830,7 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     for (const c of chunks) {
       expect(c.length).toBeLessThanOrEqual(120);
     }
-    const ttsUrl = buildGoogleTtsUrl('تفسير الآية 1', 'ar');
-    expect(ttsUrl).toMatch(/^\/api\/tts\?lang=ar&q=/);
+    const ttsUrl = buildGoogleTtsUrl('تفسير الآية 1', 'ar', 'ar-XA-Wavenet-B');
+    expect(ttsUrl).toMatch(/^\/api\/tts\?lang=ar&voice=ar-XA-Wavenet-B&q=/);
   });
 });
