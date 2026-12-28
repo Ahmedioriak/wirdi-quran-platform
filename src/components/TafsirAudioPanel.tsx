@@ -55,6 +55,25 @@ const FREQ_OPTIONS: Array<{ value: TafsirNarrationFrequency; label: string }> = 
 
 const RATE_OPTIONS = [0.9, 1, 1.15].map((v) => ({ value: v, label: <span dir="ltr">{v}×</span> }));
 
+interface AuditionVoiceItem {
+  id: string;
+  engine: string;
+  voiceCode: string;
+  company: string;
+  license: string;
+  nameAr: string;
+  styleAr: string;
+  audioUrl: string;
+  sizeBytes: number;
+}
+
+interface AuditionManifest {
+  sampleTitleAr: string;
+  sampleTextAr: string;
+  count: number;
+  voices: AuditionVoiceItem[];
+}
+
 export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
   audioSnap,
   onOpenMushafPage,
@@ -66,6 +85,9 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
   const [cloudKeyInput, setCloudKeyInput] = useState<string>(() => getSavedGoogleCloudTtsKey());
   const [serverHasCloudKey, setServerHasCloudKey] = useState<boolean>(false);
   const [showKeyBox, setShowKeyBox] = useState<boolean>(false);
+  const [auditionManifest, setAuditionManifest] = useState<AuditionManifest | null>(null);
+  const [playingAuditionId, setPlayingAuditionId] = useState<string | null>(null);
+  const auditionAudioRef = useRef<HTMLAudioElement | null>(null);
   const [cacheStats, setCacheStats] = useState<OfflineTafsirCacheStats>({
     browserCachedClips: 0,
     diskDownloadedAyahs: 0,
@@ -90,7 +112,43 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
 
   useEffect(() => {
     void checkServerGoogleCloudTtsStatus().then((st) => setServerHasCloudKey(st.googleCloudConfigured));
+    void fetch('/audio/voice-auditions/manifest.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m: AuditionManifest | null) => {
+        if (m && Array.isArray(m.voices) && m.voices.length > 0) setAuditionManifest(m);
+      })
+      .catch(() => {});
+    return () => {
+      if (auditionAudioRef.current) {
+        auditionAudioRef.current.pause();
+        auditionAudioRef.current = null;
+      }
+    };
   }, []);
+
+  const handleToggleAudition = (item: AuditionVoiceItem) => {
+    audioEngine.pause();
+    if (playingAuditionId === item.id) {
+      auditionAudioRef.current?.pause();
+      setPlayingAuditionId(null);
+      return;
+    }
+    if (!auditionAudioRef.current) {
+      auditionAudioRef.current = new Audio();
+    }
+    const el = auditionAudioRef.current;
+    el.pause();
+    el.src = item.audioUrl;
+    el.onended = () => setPlayingAuditionId(null);
+    el.onerror = () => {
+      setPlayingAuditionId(null);
+      toast('تعذر تشغيل العينة الصوتية.');
+    };
+    setPlayingAuditionId(item.id);
+    void el.play().catch(() => {
+      setPlayingAuditionId(null);
+    });
+  };
 
   const surahInfo = useMemo(() => getSurahInfo(selectedSurah), [selectedSurah]);
 
@@ -297,6 +355,48 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
           </Button>
         </div>
       </section>
+
+      {/* Voice Audition Studio: compare real samples across Microsoft Neural, Google TTS, and Open-Source Piper */}
+      {auditionManifest && auditionManifest.voices.length > 0 ? (
+        <Section
+          title="مختبر مقارنة الأصوات (اسمع واختر لمشروعك)"
+          hint={`${auditionManifest.voices.length} أصوات حقيقية تقرأ نفس النص: ${auditionManifest.sampleTitleAr}`}
+        >
+          <ul className="card divide-y divide-line overflow-hidden">
+            {auditionManifest.voices.map((v) => {
+              const isPlaying = playingAuditionId === v.id;
+              return (
+                <li
+                  key={v.id}
+                  className={cx('flex items-start gap-3 p-4 transition-colors', isPlaying && 'bg-primary-soft')}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleAudition(v)}
+                    aria-label={isPlaying ? `إيقاف عينة ${v.nameAr}` : `استمع لعينة ${v.nameAr}`}
+                    className={cx(
+                      'mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full',
+                      isPlaying ? 'bg-primary text-on-primary' : 'bg-primary-soft text-primary-ink',
+                    )}
+                  >
+                    {isPlaying ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <h3 className="text-sm font-semibold">{v.nameAr}</h3>
+                      <span className="rounded-full bg-sunken px-2 py-0.5 text-[10px] font-medium text-ink-2">
+                        {v.company}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs leading-relaxed text-ink-2">{v.styleAr}</p>
+                    <p className="mt-0.5 text-[11px] text-primary-ink">{v.license}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      ) : null}
 
       {/* Settings card */}
       <Section title="ضبط الشرح الصوتي">

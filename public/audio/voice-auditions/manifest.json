@@ -1,0 +1,84 @@
+{
+  "sampleTitleAr": "تفسير آية الكرسي وقصة أُبيّ بن كعب رضي الله عنه",
+  "sampleTextAr": "تفسير آية الكرسي. سأل النبي صلى الله عليه وسلم أُبيّ بن كعب: أيّ آيةٍ في كتاب الله أعظم؟ فقال: الله لا إله إلا هو الحيّ القيّوم، فضرب النبي في صدره وقال: ليهنِك العلم أبا المنذر. والمعنى: الله وحده المعبود بحق، الحي الذي له كمال الحياة، القيّوم القائم على تدبير شؤون خلقه، لا تأخذه سِنة ولا نوم، له ما في السماوات وما في الأرض.",
+  "count": 7,
+  "voices": [
+    {
+      "id": "ms-hamed-sa",
+      "engine": "edge-tts",
+      "voiceCode": "ar-SA-HamedNeural",
+      "company": "Microsoft Neural (Edge-TTS)",
+      "license": "مجاني عبر edge-tts (أو Azure Speech API رسمياً)",
+      "nameAr": "حامد — سعودي فصيح فخم (رجالي)",
+      "styleAr": "نبرة وقورة وواضحة جداً، ممتازة للشرح القرآني والقصص",
+      "audioUrl": "/audio/voice-auditions/ms-hamed-sa.mp3",
+      "sizeBytes": 191664
+    },
+    {
+      "id": "ms-hamdan-ae",
+      "engine": "edge-tts",
+      "voiceCode": "ar-AE-HamdanNeural",
+      "company": "Microsoft Neural (Edge-TTS)",
+      "license": "مجاني عبر edge-tts (أو Azure Speech API رسمياً)",
+      "nameAr": "حمدان — خليجي هادئ (رجالي)",
+      "styleAr": "هادئ ودافئ ومريح للاستماع الطويل أثناء القيادة والعمل",
+      "audioUrl": "/audio/voice-auditions/ms-hamdan-ae.mp3",
+      "sizeBytes": 201600
+    },
+    {
+      "id": "ms-fahed-kw",
+      "engine": "edge-tts",
+      "voiceCode": "ar-KW-FahedNeural",
+      "company": "Microsoft Neural (Edge-TTS)",
+      "license": "مجاني عبر edge-tts (أو Azure Speech API رسمياً)",
+      "nameAr": "فهد — كويتي واضح (رجالي)",
+      "styleAr": "إيقاع متوازن ونطق حروف فصيح وواضح",
+      "audioUrl": "/audio/voice-auditions/ms-fahed-kw.mp3",
+      "sizeBytes": 182448
+    },
+    {
+      "id": "ms-shakir-eg",
+      "engine": "edge-tts",
+      "voiceCode": "ar-EG-ShakirNeural",
+      "company": "Microsoft Neural (Edge-TTS)",
+      "license": "مجاني عبر edge-tts (أو Azure Speech API رسمياً)",
+      "nameAr": "شاكر — إذاعي فصيح (رجالي)",
+      "styleAr": "أسلوب إذاعي وثائقي مميز في سرد القصص القرآنية",
+      "audioUrl": "/audio/voice-auditions/ms-shakir-eg.mp3",
+      "sizeBytes": 178272
+    },
+    {
+      "id": "ms-zariyah-sa",
+      "engine": "edge-tts",
+      "voiceCode": "ar-SA-ZariyahNeural",
+      "company": "Microsoft Neural (Edge-TTS)",
+      "license": "مجاني عبر edge-tts (أو Azure Speech API رسمياً)",
+      "nameAr": "زارية — سعودي فصيح (نسائي)",
+      "styleAr": "صوت نسائي فصيح واضح جداً",
+      "audioUrl": "/audio/voice-auditions/ms-zariyah-sa.mp3",
+      "sizeBytes": 197136
+    },
+    {
+      "id": "google-ar-free",
+      "engine": "google-tts",
+      "voiceCode": "google-free",
+      "company": "Google TTS",
+      "license": "مجاني (أو Google Cloud WaveNet/Chirp 3 HD بمفتاح)",
+      "nameAr": "صوت قوقل العربي (Google TTS)",
+      "styleAr": "صوت Google المباشر الذي يعمل الآن في التطبيق",
+      "audioUrl": "/audio/voice-auditions/google-ar-free.mp3",
+      "sizeBytes": 344256
+    },
+    {
+      "id": "piper-kareem-mit",
+      "engine": "piper-mit",
+      "voiceCode": "ar_JO-kareem-medium",
+      "company": "Rhasspy Piper (مفتوح المصدر 100%)",
+      "license": "مفتوح المصدر MIT — يعمل محلياً 100% بلا إنترنت ولا قيود تجارية",
+      "nameAr": "كريم — مفتوح المصدر محلي (رجالي)",
+      "styleAr": "توليد سريع جداً على المعالج (CPU) مجاني ومفتوح المصدر بالكامل",
+      "audioUrl": "/audio/voice-auditions/piper-kareem-mit.mp3",
+      "sizeBytes": 479965
+    }
+  ]
+}

@@ -210,6 +210,19 @@ function serveLocalAudioPlugin(): Plugin {
           fs.copyFileSync(src, path.join(distDir, file));
         }
       }
+      // Copy lightweight (~1.7 MB) voice audition samples + manifest so users can audition all TTS engines live
+      const auditionSrcDir = path.join(publicDir, 'audio', 'voice-auditions');
+      const auditionDistDir = path.join(distDir, 'audio', 'voice-auditions');
+      if (fs.existsSync(auditionSrcDir)) {
+        fs.mkdirSync(auditionDistDir, { recursive: true });
+        for (const entry of fs.readdirSync(auditionSrcDir)) {
+          if (!entry.endsWith('.mp3') && entry !== 'manifest.json') continue;
+          const srcFile = path.join(auditionSrcDir, entry);
+          if (fs.statSync(srcFile).isFile() && fs.statSync(srcFile).size > 200) {
+            fs.copyFileSync(srcFile, path.join(auditionDistDir, entry));
+          }
+        }
+      }
       const catalogSrc = path.join(publicDir, 'audio', 'mishary-alafasy', 'catalog.json');
       if (fs.existsSync(catalogSrc)) {
         const targetDir = path.join(distDir, 'audio', 'mishary-alafasy');
