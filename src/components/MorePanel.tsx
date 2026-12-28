@@ -8,6 +8,7 @@ import {
   Headphones,
   Info,
   Loader,
+  MessageSquareText,
   ShieldCheck,
   Smartphone,
   UserCircle2,
@@ -22,12 +23,22 @@ import { OfflinePanel } from './OfflinePanel';
 import { ProgressLedgerPanel } from './ProgressLedgerPanel';
 import { RecitersPanel } from './RecitersPanel';
 import { RemindersPanel } from './RemindersPanel';
+import { TafsirAudioPanel } from './TafsirAudioPanel';
 import { Section, Segmented, SwitchRow } from './ui';
 import { welcomeAyahService } from '../services/welcomeAyahService';
 
 const VerifierPanel = React.lazy(() => import('./VerifierPanel').then((m) => ({ default: m.VerifierPanel })));
 
-export type MorePageId = 'account' | 'ledger' | 'reciters' | 'offline' | 'reminders' | 'backup' | 'verifier' | 'about';
+export type MorePageId =
+  | 'account'
+  | 'tafsir_audio'
+  | 'ledger'
+  | 'reciters'
+  | 'offline'
+  | 'reminders'
+  | 'backup'
+  | 'verifier'
+  | 'about';
 export type ThemeMode = 'light' | 'sepia' | 'dark';
 
 export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
@@ -38,6 +49,7 @@ export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
 
 export const MORE_TITLES: Record<MorePageId, string> = {
   account: 'الحساب والمزامنة السحابية',
+  tafsir_audio: 'الشرح الصوتي والتدبّر',
   ledger: 'سجل الإنجاز وضبط التقدم',
   reciters: 'القرّاء',
   offline: 'الاستماع دون إنترنت',
@@ -86,6 +98,9 @@ export const MorePanel: React.FC<MorePanelProps> = ({
     return (
       <div>
         {page === 'account' ? <AccountPanel authSnap={authSnap} onCloudRestored={onCloudRestored} /> : null}
+        {page === 'tafsir_audio' ? (
+          <TafsirAudioPanel audioSnap={audioSnap} onOpenMushafPage={onOpenMushafPage} />
+        ) : null}
         {page === 'ledger' ? (
           <ProgressLedgerPanel
             refreshSignal={refreshSignal}
@@ -141,6 +156,24 @@ export const MorePanel: React.FC<MorePanelProps> = ({
               : 'احفظ تقدمك بحسابك لتستكمله على أي هاتف أو جهاز',
             <UserCircle2 className="size-5" />,
             () => onNavigate('account'),
+          )}
+        </ul>
+      </Section>
+      <Section title="الشرح الصوتي والتدبّر">
+        <ul className="card divide-y divide-line overflow-hidden">
+          {row(
+            'قسم الشرح الصوتي والقصص',
+            audioSnap.tafsirNarrationEnabled
+              ? `مفعّل (${
+                  audioSnap.tafsirNarrationFrequency === 'every_ayah'
+                    ? 'بعد كل آية'
+                    : audioSnap.tafsirNarrationFrequency === 'every_3_ayahs'
+                      ? 'كل 3 آيات'
+                      : 'كل 5 آيات'
+                }) • 114 سورة + أسباب النزول`
+              : 'تلاوة + نطق التفسير الميسّر وأسباب النزول بعد كل آية أو مقطع',
+            <MessageSquareText className="size-5" />,
+            () => onNavigate('tafsir_audio'),
           )}
         </ul>
       </Section>

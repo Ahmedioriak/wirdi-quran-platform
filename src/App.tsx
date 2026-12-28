@@ -649,6 +649,10 @@ export function App() {
                     setMainTab('more');
                     setMoreTab('ledger');
                   }}
+                  onOpenTafsirAudio={() => {
+                    setMainTab('more');
+                    setMoreTab('tafsir_audio');
+                  }}
                   onResumeFromMemory={handleResumeFromMemory}
                   onRestartFromBeginning={handleRestartFromBeginning}
                   onOpenDrivingMode={() => setDrivingModeOpen(true)}

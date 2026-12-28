@@ -78,6 +78,7 @@ interface HomeDashboardProps {
   onOpenDrivingMode: () => void;
   onOpenFullSchedule: () => void;
   onOpenProgressLedger: () => void;
+  onOpenTafsirAudio: () => void;
   refreshSignal: number;
   onPlanMutated: () => void;
 }
@@ -98,6 +99,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenDrivingMode,
   onOpenFullSchedule,
   onOpenProgressLedger,
+  onOpenTafsirAudio,
   refreshSignal,
   onPlanMutated,
 }) => {
@@ -724,20 +726,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
           <button
             type="button"
-            onClick={() => {
-              const next = !audioSnap.tafsirNarrationEnabled;
-              audioEngine.setTafsirNarrationEnabled(next);
-              if (next) {
-                void audioEngine.playHalfHizb(segment.startHalfHizb, segment.spanHalfHizbs, undefined, {
-                  autoLoop: true,
-                  labelAr: segment.shortCodeAr,
-                });
-                toast('بدأ الاستماع مع الشرح الصوتي بعد كل آية (يمكنك اختيار كل 3 أو 5 آيات من خيارات التلاوة).');
-              } else {
-                toast('تم إيقاف الشرح الصوتي التلقائي.');
-              }
-            }}
-            aria-pressed={audioSnap.tafsirNarrationEnabled}
+            onClick={onOpenTafsirAudio}
             className={cx(
               'card mt-2.5 flex w-full items-center gap-3 p-3.5 text-start transition-colors',
               audioSnap.tafsirNarrationEnabled ? 'border-primary bg-primary-soft' : 'hover:bg-primary-soft',
@@ -747,7 +736,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <MessageSquareText className="size-5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold">استماع مع شرح صوتي للآيات</span>
+              <span className="block text-sm font-semibold">قسم الشرح الصوتي والقصص</span>
               <span className="mt-0.5 block text-xs leading-relaxed text-ink-2">
                 {audioSnap.tafsirNarrationEnabled
                   ? `مفعّل (${
@@ -756,20 +745,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         : audioSnap.tafsirNarrationFrequency === 'every_3_ayahs'
                           ? 'كل 3 آيات'
                           : 'كل 5 آيات'
-                    }) • ينطق التفسير وسبب النزول ثم يكمل`
-                  : 'يتوقف القارئ لشرح معنى الآية وقصتها بصوت عربي ثم يكمل'}
+                    }) • اضغط لضبط القسم أو اختيار سورة وقصة`
+                  : 'قسم مستقل: تلاوة + نطق التفسير وسبب النزول بعد كل آية أو مقطع'}
               </span>
             </span>
-            <span
-              className={cx(
-                'shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold',
-                audioSnap.tafsirNarrationEnabled
-                  ? 'bg-primary text-on-primary'
-                  : 'bg-sunken text-ink-2',
-              )}
-            >
-              {audioSnap.tafsirNarrationEnabled ? 'مفعّل' : 'تشغيل'}
-            </span>
+            <ChevronLeft className="size-5 shrink-0 text-ink-2" />
           </button>
         </Section>
 
