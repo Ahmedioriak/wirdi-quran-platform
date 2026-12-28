@@ -34,6 +34,11 @@ import {
   TOTAL_QURAN_AYAHS,
 } from '../src/services/khatmaService';
 import {
+  buildRecitationTargets,
+  normalizeQuranWord,
+  RecitationSessionAligner,
+} from '../src/services/quranRecitationMatcher';
+import {
   calculatePeriodStats,
   computeNextReview,
   CORE_MILESTONE_DAYS,
@@ -973,5 +978,71 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     expect(computeHifzRepeatDurationMs(10000, 1, 1.25)).toBe(12500);
     // Minimum 1s floor for ultra-short clips
     expect(computeHifzRepeatDurationMs(400, 1, 1)).toBe(1000);
+  });
+
+  it('accurately aligns spoken Arabic ASR transcripts word-by-word against Uthmani Quran script (including Muqattaat, dagger alifs, and skipped words)', () => {
+    // 1) Canonical Uthmani Rasm normalization
+    expect(normalizeQuranWord('ٱلصَّلَوٰةَ', true)).toBe('الصلاه');
+    expect(normalizeQuranWord('ٱلزَّكَوٰةَ', true)).toBe('الزكاه');
+    expect(normalizeQuranWord('مَـٰلِكِ', true)).toBe('مالك');
+    expect(normalizeQuranWord('ٱلْعَـٰلَمِينَ', true)).toBe('العالمين');
+
+    // 2) Full word-by-word streaming alignment on Al-Fatihah + Al-Baqarah Muqatta'at & Uthmani spellings
+    const targets = buildRecitationTargets([
+      {
+        verseKey: '1:1',
+        surahNumber: 1,
+        ayahNumber: 1,
+        pageNumber: 1,
+        textUthmani: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ',
+      },
+      {
+        verseKey: '1:2',
+        surahNumber: 1,
+        ayahNumber: 2,
+        pageNumber: 1,
+        textUthmani: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَـٰلَمِينَ',
+      },
+      {
+        verseKey: '2:1',
+        surahNumber: 2,
+        ayahNumber: 1,
+        pageNumber: 2,
+        textUthmani: 'الٓمٓ',
+      },
+      {
+        verseKey: '2:3',
+        surahNumber: 2,
+        ayahNumber: 3,
+        pageNumber: 2,
+        textUthmani: 'وَيُقِيمُونَ ٱلصَّلَوٰةَ',
+      },
+    ]);
+
+    const aligner = new RecitationSessionAligner(targets);
+    // Stream MSA ASR output word-by-word
+    let snap = aligner.ingestSpokenText('بسم الله الرحمن الرحيم', false);
+    expect(snap.cursor).toBe(4);
+    expect(snap.correctCount).toBe(4);
+
+    // Next ayah with dagger alif (العالمين) + Al-Huruf Al-Muqatta'at (ألف لام ميم) + Uthmani الصلاة
+    snap = aligner.ingestSpokenText('الحمد لله رب العالمين ألف لام ميم ويقيمون الصلاة', true);
+    expect(snap.completed).toBe(true);
+    expect(snap.accuracyPercent).toBe(100);
+    expect(snap.missedCount).toBe(0);
+
+    // 3) Skipped-word detection + hint reveal
+    const aligner2 = new RecitationSessionAligner(targets);
+    // User skips "الله" and says "بسم الرحمن"
+    const afterSkip = aligner2.ingestSpokenText('بسم الرحمن', true);
+    expect(afterSkip.statuses[0]).toBe('correct');
+    expect(afterSkip.statuses[1]).toBe('missed');
+    expect(afterSkip.statuses[2]).toBe('correct');
+    expect(afterSkip.missedCount).toBe(1);
+
+    // Hint reveals the next word cleanly
+    const afterHint = aligner2.revealNextHint();
+    expect(afterHint.statuses[3]).toBe('hinted');
+    expect(afterHint.cursor).toBe(4);
   });
 });

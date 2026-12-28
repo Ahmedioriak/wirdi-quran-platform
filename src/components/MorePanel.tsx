@@ -11,6 +11,7 @@ import {
   Loader,
   MessageSquareText,
   Mic,
+  ScanText,
   ShieldCheck,
   Smartphone,
   UserCircle2,
@@ -30,6 +31,7 @@ import { OfflinePanel } from './OfflinePanel';
 import { ProgressLedgerPanel } from './ProgressLedgerPanel';
 import { RecitersPanel } from './RecitersPanel';
 import { RemindersPanel } from './RemindersPanel';
+import { SmartRecitationPanel } from './SmartRecitationPanel';
 import { TafsirAudioPanel } from './TafsirAudioPanel';
 import { Section, Segmented, SwitchRow, toast } from './ui';
 import { welcomeAyahService } from '../services/welcomeAyahService';
@@ -39,6 +41,7 @@ const VerifierPanel = React.lazy(() => import('./VerifierPanel').then((m) => ({ 
 export type MorePageId =
   | 'account'
   | 'full_khatma'
+  | 'smart_recitation'
   | 'hifz_echo'
   | 'tafsir_audio'
   | 'ledger'
@@ -64,6 +67,7 @@ const TAFSIR_PRIORITY_OPTIONS: Array<{ value: TafsirPriorityMode; label: string 
 export const MORE_TITLES: Record<MorePageId, string> = {
   account: 'الحساب والمزامنة السحابية',
   full_khatma: 'الختمة الكاملة',
+  smart_recitation: 'التسميع الصوتي الذكي',
   hifz_echo: 'الحفظ والترديد خلف القارئ',
   tafsir_audio: 'الشرح الصوتي والتدبّر',
   ledger: 'سجل الإنجاز وضبط التقدم',
@@ -118,6 +122,12 @@ export const MorePanel: React.FC<MorePanelProps> = ({
         {page === 'account' ? <AccountPanel authSnap={authSnap} onCloudRestored={onCloudRestored} /> : null}
         {page === 'full_khatma' ? (
           <FullKhatmaPanel audioSnap={audioSnap} khatma={khatma} onOpenMushafPage={onOpenMushafPage} />
+        ) : null}
+        {page === 'smart_recitation' ? (
+          <SmartRecitationPanel
+            currentMushafPage={currentPage}
+            onOpenMushafPage={onOpenMushafPage}
+          />
         ) : null}
         {page === 'hifz_echo' ? (
           <MemorizationEchoPanel
@@ -194,6 +204,12 @@ export const MorePanel: React.FC<MorePanelProps> = ({
             `وقفت عند سورة ${surahName(khatma.surahNumber)} — الآية ${khatma.ayahNumber} (ص ${khatma.pageNumber}) • ${getKhatmaProgressPercent(khatma.surahNumber, khatma.ayahNumber)}%`,
             <BookMarked className="size-5" />,
             () => onNavigate('full_khatma'),
+          )}
+          {row(
+            'التسميع الصوتي الذكي (كلمة بكلمة)',
+            'اقرأ بصوتك فيتعرّف على الكلمات القرآنية ويُظهرها كلمة بكلمة (تعرّف فوري + ذكاء ترتيل AI)',
+            <ScanText className="size-5" />,
+            () => onNavigate('smart_recitation'),
           )}
           {row(
             'قسم الحفظ والترديد خلف القارئ',

@@ -20,6 +20,7 @@
     "@fontsource-variable/readex-pro": "^6.0.1",
     "@fontsource-variable/reem-kufi": "^6.0.1",
     "@fontsource/amiri-quran": "^6.0.0",
+    "@huggingface/transformers": "^4.4.0",
     "@supabase/supabase-js": "^2.121.0",
     "dexie": "^4.4.7",
     "lucide-react": "^1.96.0",

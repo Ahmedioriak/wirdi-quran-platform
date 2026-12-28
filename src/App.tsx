@@ -638,6 +638,11 @@ export function App() {
                 selectTab('more');
                 setMoreTab('verifier');
               }}
+              onOpenSmartRecitation={(p) => {
+                setCurrentPage(p);
+                selectTab('more');
+                setMoreTab('smart_recitation');
+              }}
             />
           ) : (
             <Suspense
@@ -668,6 +673,10 @@ export function App() {
                   onOpenHifzEcho={() => {
                     setMainTab('more');
                     setMoreTab('hifz_echo');
+                  }}
+                  onOpenSmartRecitation={() => {
+                    setMainTab('more');
+                    setMoreTab('smart_recitation');
                   }}
                   onResumeFromMemory={handleResumeFromMemory}
                   onRestartFromBeginning={handleRestartFromBeginning}

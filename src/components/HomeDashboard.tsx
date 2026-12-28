@@ -18,6 +18,7 @@ import {
   Play,
   Radio,
   RotateCcw,
+  ScanText,
   SlidersHorizontal,
   StepBack,
   StepForward,
@@ -91,6 +92,7 @@ interface HomeDashboardProps {
   onOpenTafsirAudio: () => void;
   onOpenFullKhatma: () => void;
   onOpenHifzEcho: () => void;
+  onOpenSmartRecitation: () => void;
   refreshSignal: number;
   onPlanMutated: () => void;
 }
@@ -115,6 +117,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenTafsirAudio,
   onOpenFullKhatma,
   onOpenHifzEcho,
+  onOpenSmartRecitation,
   refreshSignal,
   onPlanMutated,
 }) => {
@@ -831,6 +834,23 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenSmartRecitation}
+            className="card mt-2.5 flex w-full items-center gap-3 p-3.5 text-start transition-colors hover:bg-primary-soft"
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary-ink">
+              <ScanText className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">التسميع الصوتي الذكي (كلمة بكلمة)</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-ink-2">
+                اقرأ بصوتك فيتعرّف على الكلمات القرآنية بالرسم العثماني ويُظهرها كلمة بكلمة مع ذكاء ترتيل
+              </span>
+            </span>
+            <ChevronLeft className="size-5 shrink-0 text-ink-2" />
+          </button>
 
           <button
             type="button"

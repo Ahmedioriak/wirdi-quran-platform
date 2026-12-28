@@ -12,6 +12,7 @@ import {
   ImageDown,
   ListStart,
   Maximize2,
+  Mic,
   Minimize2,
   Play,
   Repeat,
@@ -59,6 +60,7 @@ interface MushafViewProps {
   onPlayPageFrom: (page: number, verseKey?: string) => void;
   onOpenQuickReview: (page: number) => void;
   onOpenVerifyPage: (page: number) => void;
+  onOpenSmartRecitation?: (page: number) => void;
   themeMode: ThemeMode;
   onChangeTheme: (theme: ThemeMode) => void;
   onOpenSearch: () => void;
@@ -95,6 +97,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
   onPlayPageFrom,
   onOpenQuickReview,
   onOpenVerifyPage,
+  onOpenSmartRecitation,
   themeMode,
   onChangeTheme,
   onOpenSearch,
@@ -463,6 +466,14 @@ export const MushafView: React.FC<MushafViewProps> = ({
               </span>
             </span>
           </button>
+          {onOpenSmartRecitation ? (
+            <IconButton
+              label="التسميع الصوتي كلمة بكلمة لهذه الصفحة"
+              onClick={() => onOpenSmartRecitation(pageNumber)}
+            >
+              <Mic className="size-5 text-primary" />
+            </IconButton>
+          ) : null}
           <IconButton
             label={hideTextForRecitation ? 'أظهر النص' : 'أخفِ النص للتسميع'}
             active={hideTextForRecitation}
