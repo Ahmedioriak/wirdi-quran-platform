@@ -267,7 +267,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
             {/* Real spacing: the gap between stops is the gap between days */}
             <ol className="relative mt-8 mb-2 h-16" aria-label="مواعيد الاستماع">
               <span aria-hidden="true" className="absolute inset-x-2 top-3 h-0.5 bg-white/25" />
-              {getSpacedRepeatSchedule(schedule.dayOneRepeats, schedule.reviewRepeats).map((s) => {
+              {getSpacedRepeatSchedule(schedule.dayOneRepeats, schedule.reviewRepeats, schedule.reviewCadence).map((s) => {
                 const x = (Math.log(s.dayNumber) / Math.log(30)) * 92;
                 return (
                   <li key={s.dayNumber} className="absolute top-0 flex w-8 flex-col items-center" style={{ insetInlineStart: `${x}%` }}>

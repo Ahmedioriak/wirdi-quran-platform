@@ -47,6 +47,7 @@ import {
 } from '../src/services/spacedRepetition';
 import {
   applyTaskCompletionToPlan,
+  applyTaskUncheckToPlan,
   buildContinuousSchedule,
   buildNextDayPlanTransition,
   createDefaultContinuousPlan,
@@ -60,6 +61,7 @@ import {
   getSegmentForDayIndex,
   getSpacedRepeatSchedule,
   HALF_HIZB_REPEAT_SCHEDULE,
+  jumpToHalfHizbInPlan,
   reconcileProgressLedger,
   recordHalfHizbRangeInPlan,
   type ContinuousPlanConfig,
@@ -223,12 +225,19 @@ describe('Continuous 7-Listen Plan with 4 Selectable Daily Units (نصف حزب 
     expect(totalListens).toBe(7);
     expect(DAILY_UNIT_OPTIONS.map((o) => o.spanHalfHizbs)).toEqual([1, 2, 3, 4]);
     expect(DAILY_UNIT_OPTIONS[3].labelAr).toBe('حزبين (جزء)');
+    // Default gradual cadence (Day 1, 2, 7, 14, 30): Day 1 = 2, Week = 4, Month = 6
     expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0])).toEqual({
+      afterDayMin: 28,
+      afterWeekMin: 56,
+      afterMonthMin: 84,
+    });
+    // Intensive cadence (Day 1, 2, 4, 7, 14, 30): Day 1 = 2, Week = 5, Month = 7
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], undefined, 2, 1, 'intensive')).toEqual({
       afterDayMin: 28,
       afterWeekMin: 70,
       afterMonthMin: 98,
     });
-    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[3])).toEqual({
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[3], undefined, 2, 1, 'intensive')).toEqual({
       afterDayMin: 112,
       afterWeekMin: 280,
       afterMonthMin: 392,
@@ -238,8 +247,13 @@ describe('Continuous 7-Listen Plan with 4 Selectable Daily Units (نصف حزب 
     expect(getDueReviewSegmentsForDay(0, 1)).toHaveLength(0);
     // Day 2 (index 1): segment A (hh 1) due on Day 2
     expect(getDueReviewSegmentsForDay(1, 1).map((r) => r.segment.startHalfHizb)).toEqual([1]);
-    // Day 7 (index 6): F (hh 6, Day 2), D (hh 4, Day 4), A (hh 1, Day 7)
-    expect(getDueReviewSegmentsForDay(6, 1).map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([
+    // Day 7 (index 6) gradual: F (hh 6, Day 2) and A (hh 1, Day 7)
+    expect(getDueReviewSegmentsForDay(6, 1, 1, 'gradual').map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([
+      [6, 2],
+      [1, 7],
+    ]);
+    // Day 7 (index 6) intensive: F (hh 6, Day 2), D (hh 4, Day 4), A (hh 1, Day 7)
+    expect(getDueReviewSegmentsForDay(6, 1, 1, 'intensive').map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([
       [6, 2],
       [4, 4],
       [1, 7],
@@ -487,13 +501,13 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     const husary = getReciterById('husary');
     expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], shuraim.avgMinPerHalfHizb)).toEqual({
       afterDayMin: 18,
-      afterWeekMin: 45,
-      afterMonthMin: 63,
+      afterWeekMin: 36,
+      afterMonthMin: 54,
     });
     expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], husary.avgMinPerHalfHizb)).toEqual({
       afterDayMin: 42,
-      afterWeekMin: 105,
-      afterMonthMin: 147,
+      afterWeekMin: 84,
+      afterMonthMin: 126,
     });
   });
 
@@ -501,18 +515,18 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     expect(DAILY_REPEAT_OPTIONS.map((o) => o.count)).toEqual([2, 3, 4, 5]);
     const now = new Date(2026, 11, 27, 10, 0, 0);
 
-    // 3 repeats/day with Alafasy (13.3 -> 13 min/half-hizb): Day 1 = 39, Week 1 = 78, Month 1 = 104
+    // 3 repeats/day with Alafasy (13.3 -> 13 min/half-hizb) gradual: Day 1 = 39 (3), Week = 65 (5), Month = 91 (7)
     const alafasy = getReciterById('alafasy');
     expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 3)).toEqual({
       afterDayMin: 39,
-      afterWeekMin: 78,
-      afterMonthMin: 104,
+      afterWeekMin: 65,
+      afterMonthMin: 91,
     });
-    // 5 repeats/day with Alafasy: Day 1 = 65, Week 1 = 104, Month 1 = 130
+    // 5 repeats/day with Alafasy gradual: Day 1 = 65 (5), Week = 91 (7), Month = 117 (9)
     expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 5)).toEqual({
       afterDayMin: 65,
-      afterWeekMin: 104,
-      afterMonthMin: 130,
+      afterWeekMin: 91,
+      afterMonthMin: 117,
     });
 
     for (const reps of [2, 3, 4, 5] as const) {
@@ -546,7 +560,8 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
       'اليوم الأول (4/5)',
       'اليوم الأول (5/5)',
     ]);
-    expect(getSpacedRepeatSchedule(5).reduce((s, r) => s + r.listensRequired, 0)).toBe(10);
+    expect(getSpacedRepeatSchedule(5, 1, 'gradual').reduce((s, r) => s + r.listensRequired, 0)).toBe(9);
+    expect(getSpacedRepeatSchedule(5, 1, 'intensive').reduce((s, r) => s + r.listensRequired, 0)).toBe(10);
   });
 
   it('strictly holds the user in place until ALL daily tasks are completed, then unlocks the next day tomorrow without losing reviews', () => {
@@ -742,35 +757,46 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     expect(audioSched.dailySlotTasks.every((t) => t.completed)).toBe(true);
   });
 
-  it('adds due review listens on top of 5 daily repeats (5+1=6, 5+2=7, week 8/11, month 10/15) in chronological slot order', () => {
+  it('follows the exact gradual plan (Day 1 = 5, Days 2..6 = 6, Day 7 = 7, Day 14 = 8, Day 30 = 9) and supports intensive mode', () => {
     const alafasy = getReciterById('alafasy');
 
-    // 1) 5 daily repeats + 1 listen per due review
-    expect(getDailyUnitListenCounts(5, 1)).toEqual({
+    // 1) Gradual default: 5 daily repeats + 1 listen per due review -> Day 1 = 5, Week = 7, Month = 9
+    expect(getDailyUnitListenCounts(5, 1, 'gradual')).toEqual({
       afterDayListens: 5,
-      afterWeekListens: 8,
-      afterMonthListens: 10,
-      afterWeekReviewListens: 3,
-      afterMonthReviewListens: 5,
+      afterWeekListens: 7,
+      afterMonthListens: 9,
+      afterWeekReviewListens: 2,
+      afterMonthReviewListens: 4,
     });
-    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 5, 1)).toEqual({
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 5, 1, 'gradual')).toEqual({
       afterDayMin: 65,
-      afterWeekMin: 104,
-      afterMonthMin: 130,
+      afterWeekMin: 91,
+      afterMonthMin: 117,
     });
 
-    // 2) 5 daily repeats + 2 listens per due review (1 due review -> 5 + 2 = 7 stations!)
-    expect(getDailyUnitListenCounts(5, 2)).toEqual({
+    // Verify Day 1..Day 7 exact daily totals with 5 repeats + 1 review: 5, 6, 6, 6, 6, 6, 7!
+    const baseDate = new Date(2026, 11, 29, 9, 0, 0);
+    const expectedByDay = [5, 6, 6, 6, 6, 6, 7];
+    for (let dayIdx = 0; dayIdx < expectedByDay.length; dayIdx++) {
+      const p: ContinuousPlanConfig = {
+        ...createDefaultContinuousPlan(new Date(2026, 11, 1, 9, 0, 0)),
+        dayOneRepeats: 5,
+        reviewRepeats: 1,
+        reviewCadence: 'gradual',
+        completedDaysCount: dayIdx,
+        lastCompletedCalendarKey: dayIdx > 0 ? '2026-12-28' : null,
+      };
+      const s = buildContinuousSchedule({ plan: p, cards: [], logs: [], liveSessionListenSec: 0, now: baseDate });
+      expect(s.dailySlotTasks).toHaveLength(expectedByDay[dayIdx]);
+    }
+
+    // 2) Intensive mode: 5 daily repeats + 2 listens per review
+    expect(getDailyUnitListenCounts(5, 2, 'intensive')).toEqual({
       afterDayListens: 5,
       afterWeekListens: 11,
       afterMonthListens: 15,
       afterWeekReviewListens: 6,
       afterMonthReviewListens: 10,
-    });
-    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 5, 2)).toEqual({
-      afterDayMin: 65,
-      afterWeekMin: 143,
-      afterMonthMin: 195,
     });
 
     // Day 2 (1 due review) with 5 repeats + 2 listens per review = 7 stations in chronological order!
@@ -794,25 +820,6 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     const slotOrder = { after_fajr: 0, during_work: 1, after_dhuhr: 2, evening: 3 };
     const ranks = schedDay2.dailySlotTasks.map((t) => slotOrder[t.slotId]);
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
-
-    // Day 4 (2 due reviews) with 5 repeats + 1 listen per review = 7 stations!
-    const planDay4Rev1: ContinuousPlanConfig = {
-      ...createDefaultContinuousPlan(new Date(2026, 11, 25, 9, 0, 0)),
-      dayOneRepeats: 5,
-      reviewRepeats: 1,
-      completedDaysCount: 3,
-      lastCompletedCalendarKey: '2026-12-28',
-    };
-    const schedDay4 = buildContinuousSchedule({
-      plan: planDay4Rev1,
-      cards: [],
-      logs: [],
-      liveSessionListenSec: 0,
-      reciterMinPerHalfHizb: alafasy.avgMinPerHalfHizb,
-      now: day2,
-    });
-    expect(schedDay4.dailySlotTasks).toHaveLength(7); // 5 new + 2 reviews = 7!
-    expect(schedDay4.weeklyTable[0].totalListens).toBe(7);
   });
 
   it('builds spoken Arabic tafsir + authentic Asbab Al-Nuzul scripts and splits long speech cleanly for TTS', () => {
@@ -866,9 +873,9 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     const sched2 = buildContinuousSchedule({ plan: day2Manual, cards: [], logs: [], liveSessionListenSec: 0, now: today });
     expect(sched2.todaySegment.startHalfHizb).toBe(2);
     expect(sched2.todayDueReviews.map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([[1, 2]]);
-    expect(sched2.dailySlotTasks.some((t) => t.title.includes('مراجعة اليوم الثاني') && t.startHalfHizb === 1)).toBe(true);
+    expect(sched2.dailySlotTasks.some((t) => t.title.includes('اليوم 2') && t.startHalfHizb === 1)).toBe(true);
 
-    // Manual tick of ن1..ن6 -> Day 7 (ن7) MUST include Day 2 (ن6), Day 4 (ن4), and Day 7 (ن1) reviews!
+    // Manual tick of ن1..ن6 -> Day 7 (ن7) MUST include Day 2 (ن6) and Day 7 (ن1) reviews (gradual default)!
     const day7Manual: ContinuousPlanConfig = {
       ...createDefaultContinuousPlan(today),
       completedHalfHizbs: [1, 2, 3, 4, 5, 6].map((hh) => ({
@@ -883,8 +890,29 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     expect(sched7.todaySegment.startHalfHizb).toBe(7);
     expect(sched7.todayDueReviews.map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([
       [6, 2],
-      [4, 4],
       [1, 7],
+    ]);
+
+    // Check + Uncheck toggle AND direct jumpToHalfHizbInPlan(10)
+    let p = createDefaultContinuousPlan(today);
+    const s1 = buildContinuousSchedule({ plan: p, cards: [], logs: [], liveSessionListenSec: 0, now: today });
+    p = applyTaskCompletionToPlan(p, s1.dailySlotTasks[0], s1.dailySlotTasks, today).plan;
+    p = applyTaskCompletionToPlan(p, s1.dailySlotTasks[1], s1.dailySlotTasks, today).plan;
+    expect(p.lastCompletedCalendarKey).toBe(todayKey);
+    // Uncheck round 2 -> removes checkmark AND reopens today's gate!
+    p = applyTaskUncheckToPlan(p, s1.dailySlotTasks[1], today);
+    expect(p.lastCompletedCalendarKey).toBeNull();
+    const sAfterUncheck = buildContinuousSchedule({ plan: p, cards: [], logs: [], liveSessionListenSec: 0, now: today });
+    expect(sAfterUncheck.dailyCompletedCount).toBe(1);
+    expect(sAfterUncheck.dailySlotTasks[1].completed).toBe(false);
+
+    // Direct jump to Half-Hizb 10 aligns ledger 1..9 cleanly and schedules Day-2 (ن9) + Day-7 (ن4) reviews!
+    const jumped = jumpToHalfHizbInPlan(p, 10, today);
+    const sJump = buildContinuousSchedule({ plan: jumped, cards: [], logs: [], liveSessionListenSec: 0, now: today });
+    expect(sJump.todaySegment.startHalfHizb).toBe(10);
+    expect(sJump.todayDueReviews.map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([
+      [9, 2],
+      [4, 7],
     ]);
   });
 

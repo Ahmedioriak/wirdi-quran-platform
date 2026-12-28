@@ -18,6 +18,31 @@ export interface SpacedListenStage {
 
 export type DailyRepeatCount = 2 | 3 | 4 | 5;
 export type ReviewRepeatCount = 1 | 2;
+export type ReviewCadence = 'gradual' | 'intensive';
+
+export const REVIEW_CADENCE_OPTIONS: readonly {
+  cadence: ReviewCadence;
+  labelAr: string;
+  stagesLabelAr: string;
+  hintAr: string;
+}[] = [
+  {
+    cadence: 'gradual',
+    labelAr: 'متدرج مريح (الافتراضي)',
+    stagesLabelAr: 'اليوم 1، 2، 7، 14، 30',
+    hintAr: 'اليوم 1 (جديد فقط)، أيام 2–6 (+1 مراجعة)، ثم تزيد بعد أسبوع وأسبوعين وشهر',
+  },
+  {
+    cadence: 'intensive',
+    labelAr: 'مكثّف (+ مراجعة اليوم 4)',
+    stagesLabelAr: 'اليوم 1، 2، 4، 7، 14، 30',
+    hintAr: 'يضيف مراجعة إضافية في اليوم الرابع لمن يريد تثبيتاً أسرع',
+  },
+] as const;
+
+export function normalizeReviewCadence(value: unknown): ReviewCadence {
+  return value === 'intensive' ? 'intensive' : 'gradual';
+}
 
 export interface DailyRepeatOption {
   count: DailyRepeatCount;
@@ -50,19 +75,24 @@ export function normalizeReviewRepeatCount(value: unknown): ReviewRepeatCount {
 export function getSpacedRepeatSchedule(
   dayOneRepeats: DailyRepeatCount = 2,
   reviewRepeats: ReviewRepeatCount = 1,
+  cadence: ReviewCadence = 'gradual',
 ): readonly SpacedListenStage[] {
   const safeDayOne = normalizeDailyRepeatCount(dayOneRepeats);
   const safeRev = normalizeReviewRepeatCount(reviewRepeats);
+  const safeCadence = normalizeReviewCadence(cadence);
   const dayOneLabel = safeDayOne === 2 ? 'اليوم الأول (مرتان)' : `اليوم الأول (${safeDayOne} مرات)`;
   const revUnit = safeRev === 2 ? 'مرتان' : 'مرة';
-  return [
+  const all: SpacedListenStage[] = [
     { dayNumber: 1, offsetDays: 0, listensRequired: safeDayOne, labelAr: dayOneLabel },
     { dayNumber: 2, offsetDays: 1, listensRequired: safeRev, labelAr: `اليوم الثاني (${revUnit})` },
-    { dayNumber: 4, offsetDays: 3, listensRequired: safeRev, labelAr: `اليوم الرابع (${revUnit})` },
+    ...(safeCadence === 'intensive'
+      ? [{ dayNumber: 4 as const, offsetDays: 3, listensRequired: safeRev, labelAr: `اليوم الرابع (${revUnit})` }]
+      : []),
     { dayNumber: 7, offsetDays: 6, listensRequired: safeRev, labelAr: `اليوم السابع (${revUnit})` },
     { dayNumber: 14, offsetDays: 13, listensRequired: safeRev, labelAr: `اليوم الرابع عشر (${revUnit})` },
     { dayNumber: 30, offsetDays: 29, listensRequired: safeRev, labelAr: `اليوم الثلاثون (${revUnit})` },
   ];
+  return all;
 }
 
 export const HALF_HIZB_REPEAT_SCHEDULE: readonly SpacedListenStage[] = [
@@ -133,11 +163,17 @@ export interface DailyUnitListenCounts {
 export function getDailyUnitListenCounts(
   dayOneRepeats: DailyRepeatCount = 2,
   reviewRepeats: ReviewRepeatCount = 1,
+  cadence: ReviewCadence = 'gradual',
 ): DailyUnitListenCounts {
   const safeNew = normalizeDailyRepeatCount(dayOneRepeats);
   const safeRev = normalizeReviewRepeatCount(reviewRepeats);
-  const afterWeekReviewListens = 3 * safeRev;
-  const afterMonthReviewListens = 5 * safeRev;
+  const safeCadence = normalizeReviewCadence(cadence);
+  // Gradual (1,2,7,14,30): Day 1 = N, Days 2..6 = N+R, Day 7 = N+2R, Day 14 = N+3R, Day 30 = N+4R
+  // Intensive (1,2,4,7,14,30): Day 1 = N, Day 4 = N+2R, Day 7 = N+3R, Day 14 = N+4R, Day 30 = N+5R
+  const afterWeekReviewStages = safeCadence === 'intensive' ? 3 : 2;
+  const afterMonthReviewStages = safeCadence === 'intensive' ? 5 : 4;
+  const afterWeekReviewListens = afterWeekReviewStages * safeRev;
+  const afterMonthReviewListens = afterMonthReviewStages * safeRev;
   return {
     afterDayListens: safeNew,
     afterWeekListens: safeNew + afterWeekReviewListens,
@@ -152,8 +188,9 @@ export function getDailyUnitTimeProjection(
   reciterMinPerHalfHizb?: number,
   dayOneRepeats: DailyRepeatCount = 2,
   reviewRepeats: ReviewRepeatCount = 1,
+  cadence: ReviewCadence = 'gradual',
 ): DailyUnitTimeProjection {
-  const counts = getDailyUnitListenCounts(dayOneRepeats, reviewRepeats);
+  const counts = getDailyUnitListenCounts(dayOneRepeats, reviewRepeats, cadence);
   const unitMin =
     typeof reciterMinPerHalfHizb === 'number' && reciterMinPerHalfHizb > 0
       ? Math.round(reciterMinPerHalfHizb * option.spanHalfHizbs)
@@ -206,7 +243,11 @@ export interface ContinuousPlanConfig {
   dayOneRepeats?: DailyRepeatCount;
   /** Number of listens per due spaced-repetition review lesson (1 = baseline, or 2) */
   reviewRepeats?: ReviewRepeatCount;
+  /** Review stage cadence: 'gradual' (Day 1,2,7,14,30) or 'intensive' (Day 1,2,4,7,14,30) */
+  reviewCadence?: ReviewCadence;
   completedTaskIds: string[];
+  /** Task IDs explicitly unchecked by the user (overrides audio/ledger auto-check cleanly) */
+  uncheckedTaskIds?: string[];
   /** Internal authoritative completion ledger preventing skipped or repeated half-hizbs across pace changes */
   completedHalfHizbs?: CompletedHalfHizbEntry[];
   /** Strict daily-completion gate: number of journey days where ALL daily tasks were completed */
@@ -241,7 +282,9 @@ export function createDefaultContinuousPlan(now = new Date()): ContinuousPlanCon
     dailyHalfHizbs: 1,
     dayOneRepeats: 2,
     reviewRepeats: 1,
+    reviewCadence: 'gradual',
     completedTaskIds: [],
+    uncheckedTaskIds: [],
     completedHalfHizbs: [],
     completedDaysCount: 0,
     lastCompletedCalendarKey: null,
@@ -365,9 +408,24 @@ export function reconcileProgressLedger(
   };
 }
 
+function getReviewStagesForCadence(
+  cadence: ReviewCadence = 'gradual',
+): Array<{ offset: number; dayNumber: 2 | 4 | 7 | 14 | 30; label: string }> {
+  const safe = normalizeReviewCadence(cadence);
+  return [
+    { offset: 1, dayNumber: 2, label: 'مراجعة درس الأمس (اليوم 2)' },
+    ...(safe === 'intensive'
+      ? [{ offset: 3, dayNumber: 4 as const, label: 'مراجعة اليوم الرابع' }]
+      : []),
+    { offset: 6, dayNumber: 7, label: 'مراجعة بعد أسبوع (اليوم 7)' },
+    { offset: 13, dayNumber: 14, label: 'مراجعة بعد أسبوعين (اليوم 14)' },
+    { offset: 29, dayNumber: 30, label: 'مراجعة بعد شهر (اليوم 30)' },
+  ];
+}
+
 /**
- * Computes Spaced Repetition reviews due today directly from actual completed Half-Hizb ledger entries
- * (Day 2, 4, 7, 14, 30), grouping contiguous completed ranges cleanly so pace changes never lose past reviews.
+ * Computes Spaced Repetition reviews due today directly from actual completed Half-Hizb ledger entries,
+ * grouping contiguous completed ranges cleanly so pace changes never lose past reviews.
  */
 function getLedgerDueReviewsForDay(
   allEntries: CompletedHalfHizbEntry[],
@@ -375,14 +433,9 @@ function getLedgerDueReviewsForDay(
   dayIndex: number,
   currentSpan: DailyHalfHizbSpan = 1,
   isMidDayUpgrade = false,
+  cadence: ReviewCadence = 'gradual',
 ): DueReviewSegment[] {
-  const stageMap: Array<{ offset: number; dayNumber: 2 | 4 | 7 | 14 | 30; label: string }> = [
-    { offset: 1, dayNumber: 2, label: 'مراجعة اليوم الثاني' },
-    { offset: 3, dayNumber: 4, label: 'مراجعة اليوم الرابع' },
-    { offset: 6, dayNumber: 7, label: 'مراجعة اليوم السابع' },
-    { offset: 13, dayNumber: 14, label: 'مراجعة اليوم الرابع عشر' },
-    { offset: 29, dayNumber: 30, label: 'مراجعة اليوم الثلاثين (الاستماع 7/7)' },
-  ];
+  const stageMap = getReviewStagesForCadence(cadence);
 
   // Exclude half-hizbs completed earlier today while still finishing an upgraded mid-day pace (e.g., 5p -> Juz 20p)
   const eligible = isMidDayUpgrade
@@ -472,15 +525,10 @@ export function getDueReviewSegmentsForDay(
   dayIndex: number,
   dailyHalfHizbs: DailyHalfHizbSpan = 1,
   startingHalfHizb = 1,
+  cadence: ReviewCadence = 'gradual',
 ): DueReviewSegment[] {
   const reviews: DueReviewSegment[] = [];
-  const stageMap: Array<{ offset: number; dayNumber: 2 | 4 | 7 | 14 | 30; label: string }> = [
-    { offset: 1, dayNumber: 2, label: 'مراجعة اليوم الثاني' },
-    { offset: 3, dayNumber: 4, label: 'مراجعة اليوم الرابع' },
-    { offset: 6, dayNumber: 7, label: 'مراجعة اليوم السابع' },
-    { offset: 13, dayNumber: 14, label: 'مراجعة اليوم الرابع عشر' },
-    { offset: 29, dayNumber: 30, label: 'مراجعة اليوم الثلاثين (الاستماع 7/7)' },
-  ];
+  const stageMap = getReviewStagesForCadence(cadence);
 
   for (const st of stageMap) {
     const startedDay = dayIndex - st.offset;
@@ -553,6 +601,7 @@ export interface ContinuousScheduleSummary {
   unitOption: DailyUnitOption;
   dayOneRepeats: DailyRepeatCount;
   reviewRepeats: ReviewRepeatCount;
+  reviewCadence: ReviewCadence;
   khatmaCycle: number;
   khatmaPercent: number;
   todaySegment: SegmentRangeMeta;
@@ -688,12 +737,14 @@ export async function loadContinuousPlan(): Promise<ContinuousPlanConfig> {
   const validSpan: DailyHalfHizbSpan = span === 1 || span === 2 || span === 3 || span === 4 ? span : 1;
   const validRepeats = normalizeDailyRepeatCount(chosen.dayOneRepeats);
   const validReviewRepeats = normalizeReviewRepeatCount(chosen.reviewRepeats);
+  const validCadence = normalizeReviewCadence(chosen.reviewCadence);
   const normalized = migrateLegacyCompletedPlan({
     ...createDefaultContinuousPlan(),
     ...chosen,
     dailyHalfHizbs: validSpan,
     dayOneRepeats: validRepeats,
     reviewRepeats: validReviewRepeats,
+    reviewCadence: validCadence,
   });
   savePlanMirrorSync(normalized);
   return normalized;
@@ -720,10 +771,12 @@ export function buildContinuousSchedule(params: {
   const monthKey = getMonthKey(now);
   const plan = migrateLegacyCompletedPlan(params.plan, now);
   const completedSet = new Set(plan.completedTaskIds);
+  const uncheckedSet = new Set(plan.uncheckedTaskIds ?? []);
 
   const span = plan.dailyHalfHizbs;
   const dayOneRepeats = normalizeDailyRepeatCount(plan.dayOneRepeats);
   const reviewRepeats = normalizeReviewRepeatCount(plan.reviewRepeats);
+  const reviewCadence = normalizeReviewCadence(plan.reviewCadence);
   const unitOption = getDailyUnitOption(span);
   const baseMinPerHalfHizb =
     typeof params.reciterMinPerHalfHizb === 'number' && params.reciterMinPerHalfHizb > 0
@@ -787,16 +840,17 @@ export function buildContinuousSchedule(params: {
       dayIndex,
       span,
       isMidDayUpgrade,
+      reviewCadence,
     );
     // Guarantee Day 2+ spaced reviews never disappear even if entries were skipped or offset via arrows
     if (todayDueReviews.length === 0 && !isMidDayUpgrade && dayIndex >= 1) {
-      todayDueReviews = getDueReviewSegmentsForDay(dayIndex, span, plan.startingHalfHizb);
+      todayDueReviews = getDueReviewSegmentsForDay(dayIndex, span, plan.startingHalfHizb, reviewCadence);
     }
   } else {
     const segInfo = getSegmentForDayIndex(dayIndex, span, plan.startingHalfHizb);
     todaySegment = segInfo.segment;
     khatmaCycle = segInfo.khatmaCycle;
-    todayDueReviews = getDueReviewSegmentsForDay(dayIndex, span, plan.startingHalfHizb);
+    todayDueReviews = getDueReviewSegmentsForDay(dayIndex, span, plan.startingHalfHizb, reviewCadence);
   }
 
   const minPerListen = Math.max(4, Math.round(baseMinPerHalfHizb * todaySegment.spanHalfHizbs));
@@ -867,7 +921,7 @@ export function buildContinuousSchedule(params: {
     endPage: todaySegment.endPage,
     estimatedMin: minPerListen,
     ...newSegAudio,
-    completed: allTodayEntriesManual || completedSet.has(fajrId) || newSegAudio.listenPassesToday >= 1,
+    completed: !uncheckedSet.has(fajrId) && (allTodayEntriesManual || completedSet.has(fajrId) || newSegAudio.listenPassesToday >= 1),
     stageBadgeAr: `اليوم الأول (1/${dayOneRepeats})`,
   });
 
@@ -886,7 +940,7 @@ export function buildContinuousSchedule(params: {
     endPage: todaySegment.endPage,
     estimatedMin: minPerListen,
     ...newSegAudio,
-    completed: allTodayEntriesManual || completedSet.has(workId) || newSegAudio.listenPassesToday >= 2,
+    completed: !uncheckedSet.has(workId) && (allTodayEntriesManual || completedSet.has(workId) || newSegAudio.listenPassesToday >= 2),
     stageBadgeAr: `اليوم الأول (2/${dayOneRepeats})`,
   });
 
@@ -906,7 +960,7 @@ export function buildContinuousSchedule(params: {
       endPage: todaySegment.endPage,
       estimatedMin: minPerListen,
       ...newSegAudio,
-      completed: allTodayEntriesManual || completedSet.has(rep3Id) || newSegAudio.listenPassesToday >= 3,
+      completed: !uncheckedSet.has(rep3Id) && (allTodayEntriesManual || completedSet.has(rep3Id) || newSegAudio.listenPassesToday >= 3),
       stageBadgeAr: `اليوم الأول (3/${dayOneRepeats})`,
     });
   }
@@ -927,7 +981,7 @@ export function buildContinuousSchedule(params: {
       endPage: todaySegment.endPage,
       estimatedMin: minPerListen,
       ...newSegAudio,
-      completed: allTodayEntriesManual || completedSet.has(rep4Id) || newSegAudio.listenPassesToday >= 4,
+      completed: !uncheckedSet.has(rep4Id) && (allTodayEntriesManual || completedSet.has(rep4Id) || newSegAudio.listenPassesToday >= 4),
       stageBadgeAr: `اليوم الأول (4/${dayOneRepeats})`,
     });
   }
@@ -948,7 +1002,7 @@ export function buildContinuousSchedule(params: {
       endPage: todaySegment.endPage,
       estimatedMin: minPerListen,
       ...newSegAudio,
-      completed: allTodayEntriesManual || completedSet.has(rep5Id) || newSegAudio.listenPassesToday >= 5,
+      completed: !uncheckedSet.has(rep5Id) && (allTodayEntriesManual || completedSet.has(rep5Id) || newSegAudio.listenPassesToday >= 5),
       stageBadgeAr: `اليوم الأول (5/${dayOneRepeats})`,
     });
   }
@@ -981,7 +1035,7 @@ export function buildContinuousSchedule(params: {
         endPage: rev.segment.endPage,
         estimatedMin: revMin,
         ...revAudio,
-        completed: completedSet.has(id) || revAudio.listenPassesToday >= pass,
+        completed: !uncheckedSet.has(id) && (completedSet.has(id) || revAudio.listenPassesToday >= pass),
         stageBadgeAr: reviewRepeats === 1 ? `اليوم ${rev.stageDayNumber}` : `اليوم ${rev.stageDayNumber} (${pass}/${reviewRepeats})`,
       });
     }
@@ -1012,7 +1066,7 @@ export function buildContinuousSchedule(params: {
         endPage: rev.segment.endPage,
         estimatedMin: revMin,
         ...revAudio,
-        completed: completedSet.has(id) || revAudio.listenPassesToday >= pass,
+        completed: !uncheckedSet.has(id) && (completedSet.has(id) || revAudio.listenPassesToday >= pass),
         stageBadgeAr: reviewRepeats === 1 ? `اليوم ${rev.stageDayNumber}` : `اليوم ${rev.stageDayNumber} (${pass}/${reviewRepeats})`,
       });
     }
@@ -1040,7 +1094,7 @@ export function buildContinuousSchedule(params: {
               span,
             )
           : getSegmentForDayIndex(dIdx, span, plan.startingHalfHizb).segment;
-    const revs = offset === 0 ? todayDueReviews : getDueReviewSegmentsForDay(dIdx, span, plan.startingHalfHizb);
+    const revs = offset === 0 ? todayDueReviews : getDueReviewSegmentsForDay(dIdx, span, plan.startingHalfHizb, reviewCadence);
     const totalListens = dayOneRepeats + revs.length * reviewRepeats;
     const estMin =
       offset === 0
@@ -1158,7 +1212,8 @@ export function buildContinuousSchedule(params: {
   const dailyRemainingMin = Math.max(0, Math.min(uncheckedTasksMin, dailyTotalMin - todayListenedMin));
   const dailyExtraMin = Math.max(0, todayListenedMin - dailyTotalMin);
   const weeklyRemainingMin = Math.max(0, weeklyTotalMin - weekListenedMin);
-  const monthlyTotalMin = 30 * (dayOneRepeats * fullUnitMinPerListen + 5 * reviewRepeats * fullUnitMinPerListen);
+  const countsForCadence = getDailyUnitListenCounts(dayOneRepeats, reviewRepeats, reviewCadence);
+  const monthlyTotalMin = 30 * countsForCadence.afterMonthListens * fullUnitMinPerListen;
   const monthlyRemainingMin = Math.max(0, monthlyTotalMin - monthListenedMin);
 
   const dateLabelAr = now.toLocaleDateString('ar-SA', {
@@ -1226,6 +1281,7 @@ export function buildContinuousSchedule(params: {
     unitOption,
     dayOneRepeats,
     reviewRepeats,
+    reviewCadence,
     khatmaCycle,
     khatmaPercent: ledger.hasLedgerHistory
       ? ledger.percentComplete
@@ -1310,15 +1366,20 @@ export function applyTaskCompletionToPlan(
   const activeDayIndex = computeActiveDayIndex(plan, todayKey);
   const nextCompleted = new Set(plan.completedTaskIds);
   nextCompleted.add(task.id);
+  const nextUnchecked = new Set(plan.uncheckedTaskIds ?? []);
+  nextUnchecked.delete(task.id);
 
   let nextPlan: ContinuousPlanConfig = {
     ...plan,
     completedTaskIds: Array.from(nextCompleted).slice(-400),
+    uncheckedTaskIds: Array.from(nextUnchecked).slice(-400),
     updatedAt: now.getTime(),
   };
 
   const tasksToCheck = allTodayTasks.length > 0 ? allTodayTasks : [task];
-  const allDoneNow = tasksToCheck.every((t) => nextCompleted.has(t.id) || t.completed);
+  const allDoneNow = tasksToCheck.every(
+    (t) => !nextUnchecked.has(t.id) && (nextCompleted.has(t.id) || (t.id !== task.id && t.completed)),
+  );
 
   let dayCompletedNow = false;
   if (allDoneNow) {
@@ -1344,6 +1405,50 @@ export function applyTaskCompletionToPlan(
   }
 
   return { plan: nextPlan, dayCompletedNow };
+}
+
+/**
+ * Pure reverse transition: lets the user cleanly UNCHECK any completed station/round
+ * (and reopens today's gate if today had just been marked finished).
+ */
+export function applyTaskUncheckToPlan(
+  plan: ContinuousPlanConfig,
+  task: DailySlotTask,
+  now = new Date(),
+): ContinuousPlanConfig {
+  const todayKey = getDayKey(now);
+  const nextCompleted = new Set(plan.completedTaskIds);
+  nextCompleted.delete(task.id);
+  const nextUnchecked = new Set(plan.uncheckedTaskIds ?? []);
+  nextUnchecked.add(task.id);
+
+  let completedDaysCount = Math.max(0, Math.trunc(plan.completedDaysCount ?? 0));
+  let lastCompletedCalendarKey = plan.lastCompletedCalendarKey ?? null;
+  let completedHalfHizbs = plan.completedHalfHizbs ?? [];
+
+  if (lastCompletedCalendarKey === todayKey) {
+    completedDaysCount = Math.max(0, completedDaysCount - 1);
+    lastCompletedCalendarKey = null;
+    completedHalfHizbs = completedHalfHizbs.filter(
+      (e) =>
+        !(
+          e.completedOnDayKey === todayKey &&
+          e.source !== 'manual' &&
+          e.halfHizbNumber >= task.startHalfHizb &&
+          e.halfHizbNumber < task.startHalfHizb + task.spanHalfHizbs
+        ),
+    );
+  }
+
+  return {
+    ...plan,
+    completedTaskIds: Array.from(nextCompleted).slice(-400),
+    uncheckedTaskIds: Array.from(nextUnchecked).slice(-400),
+    completedHalfHizbs,
+    completedDaysCount,
+    lastCompletedCalendarKey,
+    updatedAt: now.getTime(),
+  };
 }
 
 export async function toggleHalfHizbInLedger(
@@ -1454,6 +1559,21 @@ export async function markDailySlotCompleted(
   const result = applyTaskCompletionToPlan(plan, task, allTodayTasks, now);
   await saveContinuousPlan(result.plan);
   return result;
+}
+
+export async function toggleDailySlotCompleted(
+  plan: ContinuousPlanConfig,
+  task: DailySlotTask,
+  reciterId: string,
+  allTodayTasks: DailySlotTask[] = [],
+): Promise<{ plan: ContinuousPlanConfig; completedNow: boolean; dayCompletedNow: boolean }> {
+  if (task.completed) {
+    const uncheckedPlan = applyTaskUncheckToPlan(plan, task, new Date());
+    await saveContinuousPlan(uncheckedPlan);
+    return { plan: uncheckedPlan, completedNow: false, dayCompletedNow: false };
+  }
+  const res = await markDailySlotCompleted(plan, task, reciterId, allTodayTasks);
+  return { plan: res.plan, completedNow: true, dayCompletedNow: res.dayCompletedNow };
 }
 
 export async function markPeriodTaskCompleted(
@@ -1604,33 +1724,102 @@ export async function startNextDayNow(
   return updated;
 }
 
-export async function advanceToNextHalfHizbDay(
+/**
+ * Directly moves the user's active plan position to ANY Half-Hizb (1..120),
+ * cleanly aligning prior completed Half-Hizbs (1..target-1) so spaced reviews
+ * fire accurately with zero gaps or offset drift!
+ */
+export function jumpToHalfHizbInPlan(
   plan: ContinuousPlanConfig,
+  targetHalfHizb: number,
+  now = new Date(),
+): ContinuousPlanConfig {
+  const clamped = Math.max(1, Math.min(TOTAL_HALF_HIZBS, Math.trunc(targetHalfHizb || 1)));
+  const todayKey = getDayKey(now);
+  const span = plan.dailyHalfHizbs || 1;
+  const completedCountBefore = clamped - 1;
+  const priorDays = Math.ceil(completedCountBefore / span);
+  const prevCalendarKey = getDayKey(new Date(now.getTime() - 86_400_000));
+
+  const entries: CompletedHalfHizbEntry[] = [];
+  for (let hh = 1; hh < clamped; hh++) {
+    const jDay = Math.floor((hh - 1) / span);
+    const daysAgo = Math.max(1, priorDays - jDay);
+    const entryDayKey = getDayKey(new Date(now.getTime() - daysAgo * 86_400_000));
+    entries.push({
+      halfHizbNumber: hh,
+      khatmaCycle: 1,
+      completedOnDayKey: entryDayKey <= prevCalendarKey ? entryDayKey : prevCalendarKey,
+      completedOnJourneyDay: jDay,
+      completedAt: now.getTime(),
+      source: 'manual',
+    });
+  }
+
+  return {
+    ...plan,
+    startingHalfHizb: 1,
+    manualDayOffset: 0,
+    completedHalfHizbs: entries,
+    completedDaysCount: priorDays,
+    lastCompletedCalendarKey: null,
+    activeDayStartedOnKey: todayKey,
+    completedTaskIds: [],
+    uncheckedTaskIds: [],
+    updatedAt: now.getTime(),
+  };
+}
+
+export async function setPlanHalfHizbPosition(
+  plan: ContinuousPlanConfig,
+  targetHalfHizb: number,
+  now = new Date(),
 ): Promise<ContinuousPlanConfig> {
+  const updated = jumpToHalfHizbInPlan(plan, targetHalfHizb, now);
+  await saveContinuousPlan(updated);
+  return updated;
+}
+
+export async function setReviewCadence(
+  plan: ContinuousPlanConfig,
+  reviewCadence: ReviewCadence,
+  now = new Date(),
+): Promise<ContinuousPlanConfig> {
+  const safe = normalizeReviewCadence(reviewCadence);
   const updated: ContinuousPlanConfig = {
     ...plan,
-    manualDayOffset: plan.manualDayOffset + 1,
-    updatedAt: Date.now(),
+    reviewCadence: safe,
+    updatedAt: now.getTime(),
   };
   await saveContinuousPlan(updated);
   return updated;
+}
+
+export async function advanceToNextHalfHizbDay(
+  plan: ContinuousPlanConfig,
+): Promise<ContinuousPlanConfig> {
+  const todayKey = getDayKey(new Date());
+  const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
+  const span = plan.dailyHalfHizbs || 1;
+  const currentStart = ledger.hasLedgerHistory
+    ? ledger.nextHalfHizb
+    : getSegmentForDayIndex(computeActiveDayIndex(plan, todayKey), span, plan.startingHalfHizb).segment.startHalfHizb;
+  const nextStart = currentStart + span > TOTAL_HALF_HIZBS ? 1 : currentStart + span;
+  return setPlanHalfHizbPosition(plan, nextStart);
 }
 
 export async function stepBackToPreviousHalfHizbDay(
   plan: ContinuousPlanConfig,
   now = new Date(),
 ): Promise<ContinuousPlanConfig> {
-  const currentDayIndex = computeActiveDayIndex(plan, getDayKey(now));
-  if (currentDayIndex <= 0) {
-    return resetPlanToBeginning(plan, now);
-  }
-  const updated: ContinuousPlanConfig = {
-    ...plan,
-    manualDayOffset: plan.manualDayOffset - 1,
-    updatedAt: Date.now(),
-  };
-  await saveContinuousPlan(updated);
-  return updated;
+  const todayKey = getDayKey(now);
+  const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
+  const span = plan.dailyHalfHizbs || 1;
+  const currentStart = ledger.hasLedgerHistory
+    ? ledger.nextHalfHizb
+    : getSegmentForDayIndex(computeActiveDayIndex(plan, todayKey), span, plan.startingHalfHizb).segment.startHalfHizb;
+  const prevStart = Math.max(1, currentStart - span);
+  return setPlanHalfHizbPosition(plan, prevStart, now);
 }
 
 export async function resetPlanToBeginning(
@@ -1645,6 +1834,7 @@ export async function resetPlanToBeginning(
     manualDayOffset: 0,
     startingHalfHizb: 1,
     completedTaskIds: clearCompletedTasks ? [] : plan.completedTaskIds,
+    uncheckedTaskIds: clearCompletedTasks ? [] : (plan.uncheckedTaskIds ?? []),
     completedHalfHizbs: clearCompletedTasks ? [] : plan.completedHalfHizbs,
     completedDaysCount: clearCompletedTasks ? 0 : (plan.completedDaysCount ?? 0),
     lastCompletedCalendarKey: clearCompletedTasks ? null : (plan.lastCompletedCalendarKey ?? null),
