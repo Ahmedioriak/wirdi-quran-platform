@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   EyeOff,
   Flame,
+  MessageSquareText,
   Pause,
   Play,
   Radio,
@@ -720,6 +721,56 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !audioSnap.tafsirNarrationEnabled;
+              audioEngine.setTafsirNarrationEnabled(next);
+              if (next) {
+                void audioEngine.playHalfHizb(segment.startHalfHizb, segment.spanHalfHizbs, undefined, {
+                  autoLoop: true,
+                  labelAr: segment.shortCodeAr,
+                });
+                toast('بدأ الاستماع مع الشرح الصوتي بعد كل آية (يمكنك اختيار كل 3 أو 5 آيات من خيارات التلاوة).');
+              } else {
+                toast('تم إيقاف الشرح الصوتي التلقائي.');
+              }
+            }}
+            aria-pressed={audioSnap.tafsirNarrationEnabled}
+            className={cx(
+              'card mt-2.5 flex w-full items-center gap-3 p-3.5 text-start transition-colors',
+              audioSnap.tafsirNarrationEnabled ? 'border-primary bg-primary-soft' : 'hover:bg-primary-soft',
+            )}
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary-ink">
+              <MessageSquareText className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">استماع مع شرح صوتي للآيات</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-ink-2">
+                {audioSnap.tafsirNarrationEnabled
+                  ? `مفعّل (${
+                      audioSnap.tafsirNarrationFrequency === 'every_ayah'
+                        ? 'بعد كل آية'
+                        : audioSnap.tafsirNarrationFrequency === 'every_3_ayahs'
+                          ? 'كل 3 آيات'
+                          : 'كل 5 آيات'
+                    }) • ينطق التفسير وسبب النزول ثم يكمل`
+                  : 'يتوقف القارئ لشرح معنى الآية وقصتها بصوت عربي ثم يكمل'}
+              </span>
+            </span>
+            <span
+              className={cx(
+                'shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold',
+                audioSnap.tafsirNarrationEnabled
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-sunken text-ink-2',
+              )}
+            >
+              {audioSnap.tafsirNarrationEnabled ? 'مفعّل' : 'تشغيل'}
+            </span>
+          </button>
         </Section>
 
         {/* Khatma */}

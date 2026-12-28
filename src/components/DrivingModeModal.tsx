@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Pause, Play, Repeat, RotateCcw, SkipForward, X } from 'lucide-react';
+import { Pause, Play, Repeat, RotateCcw, SkipForward, Volume2, X } from 'lucide-react';
 import {
   audioEngine,
   formatCompletedRoundsAr,
@@ -61,6 +61,27 @@ export const DrivingModeModal: React.FC<DrivingModeModalProps> = ({ open, onClos
             ) : null}
             <p className="font-kufi text-5xl leading-tight font-semibold">{surahName(snapshot.surahNumber)}</p>
             <p className="tabular mt-3 text-xl text-on-ground-2">الآية {snapshot.ayahNumber}</p>
+            {snapshot.isNarratingTafsir && snapshot.activeTafsirNarration ? (
+              <div className="mt-4 w-full max-w-md rounded-2xl bg-white/12 px-4 py-3 text-start">
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-accent">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Volume2 className="size-4 animate-pulse" />
+                    {snapshot.activeTafsirNarration.storyTitleAr ||
+                      `يشرح الآية ${snapshot.activeTafsirNarration.fromAyah}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => audioEngine.skipCurrentNarration()}
+                    className="rounded-full bg-white/15 px-3 py-1 text-white"
+                  >
+                    تخطي الشرح
+                  </button>
+                </div>
+                <p className="mt-1.5 line-clamp-3 text-sm leading-relaxed text-white/90">
+                  {snapshot.activeTafsirNarration.text}
+                </p>
+              </div>
+            ) : null}
             {snapshot.sleepTimerMode !== 'off' ? (
               <p className="tabular mt-2 text-base text-accent">
                 {snapshot.sleepTimerMode === 'end_of_surah'

@@ -31,10 +31,22 @@ import {
 } from './localAudioLibrary';
 import { saveMemoryPatch } from './memoryService';
 import { recordRealAudioListening } from './spacedRepetition';
+import { getSpokenTafsirForRange, prefetchSurahTafsirMuyassar } from './tafsirService';
+import { tafsirNarrator } from './tafsirNarrator';
 
 export type PlaybackMode = 'surah' | 'ayah' | 'page' | 'range' | 'continuous';
 export type ConnectionStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'reconnecting' | 'offline' | 'error';
 export type ListeningContextMode = 'recall' | 'work' | 'driving' | null;
+export type TafsirNarrationFrequency = 'every_ayah' | 'every_3_ayahs' | 'every_5_ayahs';
+
+export interface ActiveTafsirNarration {
+  surah: number;
+  fromAyah: number;
+  toAyah: number;
+  text: string;
+  hasStory: boolean;
+  storyTitleAr?: string;
+}
 
 export function formatCompletedRoundsAr(count: number): string {
   const n = Math.max(0, Math.trunc(count));
@@ -120,6 +132,12 @@ export interface AudioEngineSnapshot {
   activeWirdHalfHizb: { startHalfHizb: number; spanHalfHizbs: DailyHalfHizbSpan } | null;
   /** Number of full passes completed on the current segment in this session */
   completedSegmentRounds: number;
+  /** Spoken Arabic Tafsir & Asbab Al-Nuzul narration mode (auto-pauses reciter after each ayah/chunk) */
+  tafsirNarrationEnabled: boolean;
+  tafsirNarrationFrequency: TafsirNarrationFrequency;
+  tafsirNarrationRate: number;
+  isNarratingTafsir: boolean;
+  activeTafsirNarration: ActiveTafsirNarration | null;
 }
 
 type Listener = (snapshot: AudioEngineSnapshot) => void;
@@ -144,6 +162,11 @@ class SmartQuranAudioEngine {
   private unflushedPage = 2;
   private unflushedSurah = 2;
   private flushingListenLog = false;
+  private narrationToken = 0;
+  private pausedForNarration = false;
+  private pendingNarrationRange: { surah: number; fromAyah: number; toAyah: number; count: number } | null = null;
+  private lastNarratedVerseKey: string | null = null;
+  private narrationResumeAction: (() => Promise<void>) | null = null;
   private state: AudioEngineSnapshot;
 
   constructor() {
@@ -182,6 +205,11 @@ class SmartQuranAudioEngine {
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
+      tafsirNarrationEnabled: false,
+      tafsirNarrationFrequency: 'every_ayah',
+      tafsirNarrationRate: 1,
+      isNarratingTafsir: false,
+      activeTafsirNarration: null,
     };
 
     if (typeof window !== 'undefined') {
@@ -291,16 +319,31 @@ class SmartQuranAudioEngine {
   }
 
   public async restorePersistedState(): Promise<PersistedPlayerState | null> {
-    const [saved, manifest] = await Promise.all([
+    const [saved, manifest, tafsirPrefs] = await Promise.all([
       getKV<PersistedPlayerState>('playerState'),
       probeLocalAlafasyManifest(),
+      getKV<{ enabled?: boolean; frequency?: TafsirNarrationFrequency; rate?: number }>('tafsirNarrationPrefs'),
     ]);
     const localReady = Boolean(manifest && manifest.surahCount === TOTAL_SURAHS);
+    const prefEnabled = Boolean(tafsirPrefs?.enabled);
+    const prefFreq: TafsirNarrationFrequency =
+      tafsirPrefs?.frequency === 'every_3_ayahs' || tafsirPrefs?.frequency === 'every_5_ayahs'
+        ? tafsirPrefs.frequency
+        : 'every_ayah';
+    const prefRate =
+      typeof tafsirPrefs?.rate === 'number' && tafsirPrefs.rate >= 0.75 && tafsirPrefs.rate <= 1.5
+        ? tafsirPrefs.rate
+        : 1;
+
     if (!saved) {
-      if (localReady) {
-        this.state = { ...this.state, localLibraryReady: true };
-        this.emit();
-      }
+      this.state = {
+        ...this.state,
+        localLibraryReady: localReady,
+        tafsirNarrationEnabled: prefEnabled,
+        tafsirNarrationFrequency: prefFreq,
+        tafsirNarrationRate: prefRate,
+      };
+      this.emit();
       return null;
     }
     const reciter = getReciterById(saved.reciterId);
@@ -332,6 +375,9 @@ class SmartQuranAudioEngine {
       autoFollowMushaf: saved.autoFollowMushaf ?? true,
       hasVerifiedSurahTimestamps: reciter.qdcRecitationId !== null,
       localLibraryReady: localReady,
+      tafsirNarrationEnabled: prefEnabled,
+      tafsirNarrationFrequency: prefFreq,
+      tafsirNarrationRate: prefRate,
     };
     this.resumeSeekTargetSec = saved.currentTimeSec || null;
     this.emit();
@@ -611,7 +657,13 @@ class SmartQuranAudioEngine {
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
+      isNarratingTafsir: false,
+      activeTafsirNarration: null,
     };
+    this.cancelActiveNarration();
+    if (this.state.tafsirNarrationEnabled) {
+      void prefetchSurahTafsirMuyassar(surah.number);
+    }
     this.emit();
     await this.loadAndPlaySource(targetUrl, seekSec);
     this.updateMediaSession();
@@ -683,6 +735,7 @@ class SmartQuranAudioEngine {
   /** Play an exact Ayah */
   public async playAyah(surahNumber: number, ayahNumber: number) {
     const page = getPageForAyah(surahNumber, ayahNumber);
+    this.cancelActiveNarration();
     this.state = {
       ...this.state,
       activeWirdLabelAr: null,
@@ -690,6 +743,9 @@ class SmartQuranAudioEngine {
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
     };
+    if (this.state.tafsirNarrationEnabled) {
+      void prefetchSurahTafsirMuyassar(surahNumber);
+    }
     await this.playAyahSequence(
       [{ surah: surahNumber, ayah: ayahNumber, verseKey: `${surahNumber}:${ayahNumber}`, page }],
       'ayah',
@@ -700,6 +756,7 @@ class SmartQuranAudioEngine {
   /** Play every Ayah on a specific Madani Mushaf page in exact order */
   public async playPage(pageNumber: number, startVerseKey?: string) {
     const items = getAyahKeysForPage(pageNumber).map((k) => ({ ...k, page: pageNumber }));
+    this.cancelActiveNarration();
     this.state = {
       ...this.state,
       activeWirdLabelAr: null,
@@ -707,6 +764,9 @@ class SmartQuranAudioEngine {
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
     };
+    if (this.state.tafsirNarrationEnabled && items[0]) {
+      void prefetchSurahTafsirMuyassar(items[0].surah);
+    }
     await this.playAyahSequence(items, 'page', { startPage: pageNumber, endPage: pageNumber }, startVerseKey);
   }
 
@@ -725,6 +785,10 @@ class SmartQuranAudioEngine {
   ) {
     const meta = getHalfHizbRangeMeta(startHalfHizb, spanHalfHizbs);
     const items = getAyahKeysForHalfHizbRange(meta.startHalfHizb, spanHalfHizbs);
+    this.cancelActiveNarration();
+    if (this.state.tafsirNarrationEnabled) {
+      void prefetchSurahTafsirMuyassar(meta.firstSurah);
+    }
     const prevRound = options?.preserveLoopCounters ? this.state.currentRepeatIteration : 1;
     const prevCompleted = options?.preserveLoopCounters ? this.state.completedSegmentRounds : 0;
     const nextRepeatCount =
@@ -757,6 +821,7 @@ class SmartQuranAudioEngine {
   /** Play a multi-page passage */
   public async playPageRange(startPage: number, endPage: number, startVerseKey?: string) {
     const items = getAyahKeysForPageRange(startPage, endPage);
+    this.cancelActiveNarration();
     this.state = {
       ...this.state,
       activeWirdLabelAr: null,
@@ -764,6 +829,9 @@ class SmartQuranAudioEngine {
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
     };
+    if (this.state.tafsirNarrationEnabled && items[0]) {
+      void prefetchSurahTafsirMuyassar(items[0].surah);
+    }
     await this.playAyahSequence(
       items,
       'range',
@@ -878,12 +946,15 @@ class SmartQuranAudioEngine {
   }
 
   public pause() {
+    this.cancelActiveNarration(false);
     this.audio?.pause();
+    this.state = { ...this.state, isPlaying: false, status: 'paused' };
+    this.emit();
     this.persistState(true);
   }
 
   public async togglePlayPause() {
-    if (this.state.isPlaying) {
+    if (this.state.isPlaying || this.state.isNarratingTafsir) {
       this.pause();
     } else {
       await this.resume();
@@ -892,6 +963,7 @@ class SmartQuranAudioEngine {
 
   public seekTo(seconds: number) {
     if (!this.audio || !Number.isFinite(seconds)) return;
+    this.cancelActiveNarration(true);
     const clamped = Math.max(0, Math.min(this.audio.duration || seconds, seconds));
     if (this.audio.readyState >= 1) {
       this.audio.currentTime = clamped;
@@ -926,7 +998,156 @@ class SmartQuranAudioEngine {
     this.persistState(true);
   }
 
+  private persistTafsirNarrationPrefs() {
+    void setKV('tafsirNarrationPrefs', {
+      enabled: this.state.tafsirNarrationEnabled,
+      frequency: this.state.tafsirNarrationFrequency,
+      rate: this.state.tafsirNarrationRate,
+    });
+  }
+
+  public setTafsirNarrationEnabled(enabled: boolean) {
+    if (enabled) {
+      tafsirNarrator.unlockOnUserGesture();
+      void prefetchSurahTafsirMuyassar(this.state.surahNumber);
+    } else {
+      const resumeFn = this.narrationResumeAction;
+      this.cancelActiveNarration(true);
+      if (resumeFn) {
+        void resumeFn();
+      }
+    }
+    this.state = { ...this.state, tafsirNarrationEnabled: enabled };
+    this.emit();
+    this.persistTafsirNarrationPrefs();
+  }
+
+  public setTafsirNarrationFrequency(frequency: TafsirNarrationFrequency) {
+    this.pendingNarrationRange = null;
+    this.state = { ...this.state, tafsirNarrationFrequency: frequency };
+    this.emit();
+    this.persistTafsirNarrationPrefs();
+  }
+
+  public setTafsirNarrationRate(rate: number) {
+    const clamped = Math.max(0.8, Math.min(1.4, rate));
+    this.state = { ...this.state, tafsirNarrationRate: clamped };
+    this.emit();
+    this.persistTafsirNarrationPrefs();
+  }
+
+  public skipCurrentNarration() {
+    if (!this.state.isNarratingTafsir) return;
+    const resumeFn = this.narrationResumeAction;
+    this.cancelActiveNarration(false);
+    if (resumeFn) {
+      void resumeFn();
+    }
+  }
+
+  public async previewCurrentAyahNarration(): Promise<boolean> {
+    tafsirNarrator.unlockOnUserGesture();
+    const { surahNumber, ayahNumber } = this.state;
+    const wasPlaying = this.state.isPlaying && !this.state.isNarratingTafsir;
+    const script = await getSpokenTafsirForRange(surahNumber, ayahNumber, ayahNumber);
+    if (!script) return false;
+    await this.runTafsirNarration(surahNumber, ayahNumber, ayahNumber, async () => {
+      if (wasPlaying && this.audio?.src) {
+        await this.audio.play().catch(() => {});
+      }
+    });
+    return true;
+  }
+
+  private cancelActiveNarration(clearPending = true) {
+    this.narrationToken += 1;
+    this.pausedForNarration = false;
+    this.narrationResumeAction = null;
+    if (clearPending) {
+      this.pendingNarrationRange = null;
+      this.lastNarratedVerseKey = null;
+    }
+    tafsirNarrator.stop();
+    if (this.state.isNarratingTafsir || this.state.activeTafsirNarration) {
+      this.state = {
+        ...this.state,
+        isNarratingTafsir: false,
+        activeTafsirNarration: null,
+      };
+      this.emit();
+    }
+  }
+
+  private getNarrationFrequencyThreshold(): number {
+    if (this.state.tafsirNarrationFrequency === 'every_3_ayahs') return 3;
+    if (this.state.tafsirNarrationFrequency === 'every_5_ayahs') return 5;
+    return 1;
+  }
+
+  private accumulateVerseForNarration(surah: number, ayah: number): {
+    ready: boolean;
+    surah: number;
+    fromAyah: number;
+    toAyah: number;
+  } {
+    const threshold = this.getNarrationFrequencyThreshold();
+    const pending = this.pendingNarrationRange;
+    if (!pending || pending.surah !== surah || ayah < pending.toAyah) {
+      this.pendingNarrationRange = { surah, fromAyah: ayah, toAyah: ayah, count: 1 };
+    } else if (ayah > pending.toAyah) {
+      pending.toAyah = ayah;
+      pending.count += 1;
+    }
+    const cur = this.pendingNarrationRange!;
+    if (cur.count >= threshold) {
+      const snapshot = { surah: cur.surah, fromAyah: cur.fromAyah, toAyah: cur.toAyah };
+      this.pendingNarrationRange = null;
+      return { ready: true, ...snapshot };
+    }
+    return { ready: false, surah: cur.surah, fromAyah: cur.fromAyah, toAyah: cur.toAyah };
+  }
+
+  private async runTafsirNarration(
+    surah: number,
+    fromAyah: number,
+    toAyah: number,
+    resumeAfter: () => Promise<void>,
+  ): Promise<void> {
+    const token = ++this.narrationToken;
+    this.pausedForNarration = true;
+    this.audio?.pause();
+
+    const script = await getSpokenTafsirForRange(surah, fromAyah, toAyah);
+    if (token !== this.narrationToken) return;
+
+    if (script && script.text) {
+      this.narrationResumeAction = resumeAfter;
+      this.state = {
+        ...this.state,
+        isPlaying: true,
+        status: 'playing',
+        isNarratingTafsir: true,
+        activeTafsirNarration: script,
+      };
+      this.emit();
+
+      await tafsirNarrator.speak(script.text, { rate: this.state.tafsirNarrationRate });
+      if (token !== this.narrationToken) return;
+    }
+
+    this.pausedForNarration = false;
+    this.narrationResumeAction = null;
+    this.state = {
+      ...this.state,
+      isNarratingTafsir: false,
+      activeTafsirNarration: null,
+    };
+    this.emit();
+    await resumeAfter();
+  }
+
   public async nextStep() {
+    this.cancelActiveNarration();
     if (this.localSegmentQueue.length > 0 && this.localSegmentIndex + 1 < this.localSegmentQueue.length) {
       this.localSegmentIndex += 1;
       await this.playCurrentLocalSegment();
@@ -947,6 +1168,7 @@ class SmartQuranAudioEngine {
   }
 
   public async prevStep() {
+    this.cancelActiveNarration();
     if (this.localSegmentQueue.length > 0 && this.localSegmentIndex > 0) {
       this.localSegmentIndex -= 1;
       await this.playCurrentLocalSegment();
@@ -988,6 +1210,7 @@ class SmartQuranAudioEngine {
     this.resumeSeekTargetSec = null;
     this.timestamps = [];
 
+    this.cancelActiveNarration(true);
     this.state = {
       ...this.state,
       playbackMode: 'page',
@@ -1010,6 +1233,8 @@ class SmartQuranAudioEngine {
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
+      isNarratingTafsir: false,
+      activeTafsirNarration: null,
     };
     this.emit();
     this.updateMediaSession();
@@ -1131,6 +1356,9 @@ class SmartQuranAudioEngine {
     let activeWordPosition = this.state.activeWordPosition;
     let ayahNumber = this.state.ayahNumber;
     let pageNumber = this.state.pageNumber;
+    const prevVerseKey = this.state.activeVerseKey;
+    const prevSurah = this.state.surahNumber;
+    const prevAyah = this.state.ayahNumber;
 
     if (this.timestamps.length > 0) {
       const match = this.timestamps.find((t) => currentMs >= t.timestampFrom && currentMs <= t.timestampTo);
@@ -1142,6 +1370,31 @@ class SmartQuranAudioEngine {
 
         const seg = match.segments.find((s) => s.length >= 3 && currentMs >= s[1] && currentMs <= s[2]);
         activeWordPosition = seg ? seg[0] : null;
+
+        // Auto-narrate Tafsir & authentic story at the exact boundary between verses!
+        if (
+          this.state.tafsirNarrationEnabled &&
+          this.state.isPlaying &&
+          !this.state.isNarratingTafsir &&
+          !this.pausedForNarration &&
+          prevVerseKey &&
+          prevVerseKey !== match.verseKey &&
+          prevVerseKey !== this.lastNarratedVerseKey &&
+          Number(sStr) === prevSurah &&
+          ayahNumber === prevAyah + 1
+        ) {
+          this.lastNarratedVerseKey = prevVerseKey;
+          const acc = this.accumulateVerseForNarration(prevSurah, prevAyah);
+          if (acc.ready) {
+            const resumeAtSec = Math.max(0, match.timestampFrom / 1000);
+            void this.runTafsirNarration(acc.surah, acc.fromAyah, acc.toAyah, async () => {
+              if (this.audio && this.audio.src) {
+                this.audio.currentTime = resumeAtSec;
+                await this.audio.play().catch(() => {});
+              }
+            });
+          }
+        }
       }
     }
 
@@ -1177,35 +1430,55 @@ class SmartQuranAudioEngine {
 
   private async handleLocalSegmentComplete() {
     void this.flushRealListeningLog(3);
-    const { repeatCount, currentRepeatIteration, completedSegmentRounds } = this.state;
-    if (this.localSegmentIndex + 1 < this.localSegmentQueue.length) {
-      this.localSegmentIndex += 1;
-      await this.playCurrentLocalSegment();
-      return;
-    }
-    const nextCompleted = completedSegmentRounds + 1;
-    if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
-      this.localSegmentIndex = 0;
+    const continueSegment = async () => {
+      const { repeatCount, currentRepeatIteration, completedSegmentRounds } = this.state;
+      if (this.localSegmentIndex + 1 < this.localSegmentQueue.length) {
+        this.localSegmentIndex += 1;
+        await this.playCurrentLocalSegment();
+        return;
+      }
+      const nextCompleted = completedSegmentRounds + 1;
+      if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
+        this.localSegmentIndex = 0;
+        this.state = {
+          ...this.state,
+          currentRepeatIteration: currentRepeatIteration + 1,
+          completedSegmentRounds: nextCompleted,
+        };
+        this.emit();
+        await this.playCurrentLocalSegment();
+        return;
+      }
+      this.audio?.pause();
       this.state = {
         ...this.state,
-        currentRepeatIteration: currentRepeatIteration + 1,
+        isPlaying: false,
+        status: 'paused',
+        currentRepeatIteration: 1,
         completedSegmentRounds: nextCompleted,
       };
       this.emit();
-      await this.playCurrentLocalSegment();
+      this.updateMediaSession();
+      this.persistState(true);
+    };
+
+    if (
+      this.state.tafsirNarrationEnabled &&
+      !this.state.isNarratingTafsir &&
+      this.state.activeVerseKey &&
+      this.state.activeVerseKey !== this.lastNarratedVerseKey
+    ) {
+      this.lastNarratedVerseKey = this.state.activeVerseKey;
+      const pending = this.pendingNarrationRange;
+      const fromAyah =
+        pending && pending.surah === this.state.surahNumber ? pending.fromAyah : this.state.ayahNumber;
+      const toAyah = this.state.ayahNumber;
+      this.pendingNarrationRange = null;
+      await this.runTafsirNarration(this.state.surahNumber, fromAyah, toAyah, continueSegment);
       return;
     }
-    this.audio?.pause();
-    this.state = {
-      ...this.state,
-      isPlaying: false,
-      status: 'paused',
-      currentRepeatIteration: 1,
-      completedSegmentRounds: nextCompleted,
-    };
-    this.emit();
-    this.updateMediaSession();
-    this.persistState(true);
+
+    await continueSegment();
   }
 
   private handleEnded = async () => {
@@ -1237,33 +1510,48 @@ class SmartQuranAudioEngine {
     const { playbackMode, repeatCount, currentRepeatIteration } = this.state;
 
     if (this.queue.length > 0) {
-      if (this.queueIndex + 1 < this.queue.length) {
-        this.queueIndex += 1;
-        await this.playCurrentQueueItem();
-        return;
-      }
-      const nextCompleted = this.state.completedSegmentRounds + 1;
-      if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
-        this.queueIndex = 0;
+      const finishedItem = this.queue[this.queueIndex];
+      const continueQueue = async () => {
+        if (this.queueIndex + 1 < this.queue.length) {
+          this.queueIndex += 1;
+          await this.playCurrentQueueItem();
+          return;
+        }
+        const nextCompleted = this.state.completedSegmentRounds + 1;
+        if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
+          this.queueIndex = 0;
+          this.state = {
+            ...this.state,
+            currentRepeatIteration: currentRepeatIteration + 1,
+            completedSegmentRounds: nextCompleted,
+          };
+          this.emit();
+          await this.playCurrentQueueItem();
+          return;
+        }
         this.state = {
           ...this.state,
-          currentRepeatIteration: currentRepeatIteration + 1,
+          isPlaying: false,
+          status: 'paused',
+          currentRepeatIteration: 1,
           completedSegmentRounds: nextCompleted,
         };
         this.emit();
-        await this.playCurrentQueueItem();
-        return;
-      }
-      this.state = {
-        ...this.state,
-        isPlaying: false,
-        status: 'paused',
-        currentRepeatIteration: 1,
-        completedSegmentRounds: nextCompleted,
+        this.updateMediaSession();
+        this.persistState(true);
       };
-      this.emit();
-      this.updateMediaSession();
-      this.persistState(true);
+
+      if (this.state.tafsirNarrationEnabled && finishedItem) {
+        const isLastInQueue = this.queueIndex + 1 >= this.queue.length;
+        const acc = this.accumulateVerseForNarration(finishedItem.surah, finishedItem.ayah);
+        if (acc.ready || isLastInQueue) {
+          this.pendingNarrationRange = null;
+          await this.runTafsirNarration(acc.surah, acc.fromAyah, acc.toAyah, continueQueue);
+          return;
+        }
+      }
+
+      await continueQueue();
       return;
     }
 
@@ -1296,6 +1584,7 @@ class SmartQuranAudioEngine {
   };
 
   private handlePause = () => {
+    if (this.pausedForNarration) return;
     this.state = { ...this.state, isPlaying: false, status: 'paused' };
     this.emit();
     this.updateMediaSession();

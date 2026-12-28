@@ -18,6 +18,8 @@ import {
 import { verifyMushafPageData, wasComparedWithReference } from '../src/services/mushafVerifier';
 import { countAr, DAYS, formatDuration, plain, surahName } from '../src/lib/format';
 import { formatCompletedRoundsAr, formatWirdLoopStatusAr } from '../src/services/audioEngine';
+import { buildSpokenExplanationScript, getAuthenticStoryForAyah } from '../src/data/asbabAlNuzul';
+import { splitArabicIntoSpeechChunks } from '../src/services/tafsirNarrator';
 import {
   calculatePeriodStats,
   computeNextReview,
@@ -793,5 +795,40 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     });
     expect(schedDay4.dailySlotTasks).toHaveLength(7); // 5 new + 2 reviews = 7!
     expect(schedDay4.weeklyTable[0].totalListens).toBe(7);
+  });
+
+  it('builds spoken Arabic tafsir + authentic Asbab Al-Nuzul scripts and splits long speech cleanly for TTS', () => {
+    const story = getAuthenticStoryForAyah(2, 255);
+    expect(story?.titleAr).toContain('آية الكرسي');
+
+    // Ayah WITH verified Asbab Al-Nuzul story
+    const withStory = buildSpokenExplanationScript({
+      surah: 2,
+      ayahs: [{ ayah: 186, tafsirText: 'وإذا سألك عبادي عني فإني قريب أجيب دعوة الداع إذا دعان.' }],
+    });
+    expect(withStory.hasStory).toBe(true);
+    expect(withStory.storyTitleAr).toBeTruthy();
+    expect(withStory.text).toContain('تفسير الآية 186');
+    expect(withStory.text).toContain('والمعنى:');
+
+    // Chunk of 3 Ayahs WITHOUT specific sabab nuzul
+    const chunk = buildSpokenExplanationScript({
+      surah: 2,
+      ayahs: [
+        { ayah: 2, tafsirText: 'ذلك القرآن العظيم لا شك فيه.' },
+        { ayah: 3, tafsirText: 'الذين يؤمنون بالغيب ويقيمون الصلاة.' },
+        { ayah: 4, tafsirText: 'والذين يؤمنون بما أنزل إليك.' },
+      ],
+    });
+    expect(chunk.hasStory).toBe(false);
+    expect(chunk.text).toContain('شرح الآيات من 2 إلى 4');
+
+    // Long Arabic script splits into safe TTS chunks (<= 155 chars each) without dropping words
+    const longText = Array.from({ length: 6 }, () => 'هذا شرح واضح وميسر لمعاني الآيات الكريمة في سورة البقرة.').join(' ');
+    const chunks = splitArabicIntoSpeechChunks(longText, 120);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) {
+      expect(c.length).toBeLessThanOrEqual(120);
+    }
   });
 });

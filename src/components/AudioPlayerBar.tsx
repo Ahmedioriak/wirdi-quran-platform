@@ -3,6 +3,7 @@ import {
   BookOpen,
   Car,
   ChevronUp,
+  MessageSquareText,
   Moon,
   Pause,
   Play,
@@ -13,12 +14,18 @@ import {
   ScrollText,
   SkipBack,
   SkipForward,
+  Volume2,
 } from 'lucide-react';
 import { RECITERS } from '../data/reciters';
 import { TOTAL_PAGES } from '../data/quranMeta';
-import { audioEngine, formatWirdLoopStatusAr, type AudioEngineSnapshot } from '../services/audioEngine';
+import {
+  audioEngine,
+  formatWirdLoopStatusAr,
+  type AudioEngineSnapshot,
+  type TafsirNarrationFrequency,
+} from '../services/audioEngine';
 import { arabicError, formatClock, surahName } from '../lib/format';
-import { Button, cx, IconButton, Notice, NumberField, Segmented, Sheet, Spinner, SwitchRow } from './ui';
+import { Button, cx, IconButton, Notice, NumberField, Segmented, Sheet, Spinner, SwitchRow, toast } from './ui';
 
 interface AudioPlayerBarProps {
   snapshot: AudioEngineSnapshot;
@@ -38,6 +45,14 @@ const REPEAT_OPTIONS = [
 ];
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5].map((v) => ({ value: v, label: <span dir="ltr">{v}×</span> }));
+
+const TAFSIR_FREQ_OPTIONS: Array<{ value: TafsirNarrationFrequency; label: string }> = [
+  { value: 'every_ayah', label: 'بعد كل آية' },
+  { value: 'every_3_ayahs', label: 'كل 3 آيات' },
+  { value: 'every_5_ayahs', label: 'كل 5 آيات' },
+];
+
+const TAFSIR_RATE_OPTIONS = [0.9, 1, 1.15].map((v) => ({ value: v, label: <span dir="ltr">{v}×</span> }));
 
 type SleepChoice = 'off' | '15' | '30' | 'end';
 
@@ -138,6 +153,32 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           </p>
         ) : null}
 
+        {snapshot.isNarratingTafsir && snapshot.activeTafsirNarration ? (
+          <div className="border-b border-white/12 bg-primary px-3.5 py-2 text-on-primary">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-accent">
+                <Volume2 className="size-3.5 shrink-0 animate-pulse" />
+                <span className="truncate">
+                  {snapshot.activeTafsirNarration.fromAyah === snapshot.activeTafsirNarration.toAyah
+                    ? `يشرح الآية ${snapshot.activeTafsirNarration.fromAyah}`
+                    : `يشرح الآيات ${snapshot.activeTafsirNarration.fromAyah}–${snapshot.activeTafsirNarration.toAyah}`}
+                  {snapshot.activeTafsirNarration.hasStory ? ' • قصة وتفسير' : ' • التفسير الميسّر'}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => audioEngine.skipCurrentNarration()}
+                className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-white/25"
+              >
+                تخطي
+              </button>
+            </div>
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-white/90">
+              {snapshot.activeTafsirNarration.text}
+            </p>
+          </div>
+        ) : null}
+
         {wirdLoopText ? (
           <div className="tabular flex items-center justify-between gap-2 border-b border-white/10 bg-white/8 px-3.5 py-1.5 text-[11px] font-medium text-accent">
             <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
@@ -180,6 +221,12 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                     ? snapshot.reciter.nameAr
                     : `الآية ${snapshot.ayahNumber}، ${snapshot.reciter.nameAr}`}
                 </span>
+                {snapshot.tafsirNarrationEnabled ? (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 text-accent">
+                    <MessageSquareText className="size-3.5" />
+                    شرح
+                  </span>
+                ) : null}
                 {snapshot.repeatCount !== 1 ? (
                   <span className="inline-flex shrink-0 items-center gap-0.5 text-accent">
                     <Repeat className="size-3.5" />
@@ -360,7 +407,65 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             </div>
           </div>
 
-          <div className="card">
+          <div className="card divide-y divide-line">
+            <SwitchRow
+              title="الاستماع مع الشرح الصوتي"
+              hint="يتوقف القارئ تلقائياً لنطق الشرح وسبب النزول بصوت Google/الجهاز ثم يكمل"
+              checked={snapshot.tafsirNarrationEnabled}
+              onChange={(v) => {
+                audioEngine.setTafsirNarrationEnabled(v);
+                toast(v ? 'تم تفعيل الشرح الصوتي بعد الآيات.' : 'تم إيقاف الشرح الصوتي.');
+              }}
+            />
+            {snapshot.tafsirNarrationEnabled ? (
+              <div className="space-y-3 p-4">
+                <div>
+                  <span className="mb-1.5 block text-xs font-medium text-ink-2">متى ينطق الشرح؟</span>
+                  <Segmented
+                    label="وتيرة الشرح الصوتي"
+                    value={snapshot.tafsirNarrationFrequency}
+                    options={TAFSIR_FREQ_OPTIONS}
+                    onChange={(v) => audioEngine.setTafsirNarrationFrequency(v)}
+                  />
+                </div>
+                <div>
+                  <span className="mb-1.5 block text-xs font-medium text-ink-2">سرعة صوت الشرح</span>
+                  <Segmented
+                    label="سرعة صوت الشرح"
+                    value={snapshot.tafsirNarrationRate}
+                    options={TAFSIR_RATE_OPTIONS}
+                    onChange={(v) => audioEngine.setTafsirNarrationRate(v)}
+                  />
+                </div>
+                {snapshot.isNarratingTafsir && snapshot.activeTafsirNarration ? (
+                  <div className="rounded-xl bg-primary-soft p-3 text-xs leading-relaxed text-ink">
+                    <div className="mb-1 flex items-center justify-between gap-2 font-semibold text-primary-ink">
+                      <span>
+                        {snapshot.activeTafsirNarration.storyTitleAr ||
+                          `شرح الآية ${snapshot.activeTafsirNarration.fromAyah}`}
+                      </span>
+                      <Button size="sm" variant="ghost" onClick={() => audioEngine.skipCurrentNarration()}>
+                        تخطي
+                      </Button>
+                    </div>
+                    <p>{snapshot.activeTafsirNarration.text}</p>
+                  </div>
+                ) : (
+                  <Button
+                    variant="tonal"
+                    size="sm"
+                    icon={<Volume2 className="size-4" />}
+                    onClick={() => {
+                      void audioEngine.previewCurrentAyahNarration().then((ok) => {
+                        if (!ok) toast('تعذر جلب تفسير الآية حالياً، تحقق من الاتصال.');
+                      });
+                    }}
+                  >
+                    جرّب صوت الشرح على الآية الحالية
+                  </Button>
+                )}
+              </div>
+            ) : null}
             <SwitchRow
               title="المصحف يتبع التلاوة"
               hint="تنقلب الصفحات وحدها مع القارئ"
