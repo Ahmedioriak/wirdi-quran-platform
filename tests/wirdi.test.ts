@@ -651,4 +651,73 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     expect(schedNext.dayIndex).toBe(1);
     expect(schedNext.todaySegment.startHalfHizb).toBe(2);
   });
+
+  it('advances from Half-Hizb 1 to Half-Hizb 2 (الحزب 1 — النصف الثاني) for legacy plans, manual ledger ticks, and real audio passes', () => {
+    const yesterday = new Date(2026, 11, 27, 10, 0, 0);
+    const today = new Date(2026, 11, 28, 6, 30, 0);
+
+    // 1) Legacy plan saved yesterday (before completedDaysCount existed) with Half-Hizb 1 stations checked
+    const legacyPlan: ContinuousPlanConfig = {
+      startDateKey: getDayKey(yesterday),
+      manualDayOffset: 0,
+      startingHalfHizb: 1,
+      dailyHalfHizbs: 1,
+      dayOneRepeats: 2,
+      completedTaskIds: ['day:0:s1:fajr:hh1', 'day:0:s1:work:hh1'],
+      completedHalfHizbs: [],
+      updatedAt: yesterday.getTime(),
+    };
+    const migratedSched = buildContinuousSchedule({
+      plan: legacyPlan,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      now: today,
+    });
+    expect(migratedSched.dayIndex).toBe(1);
+    expect(migratedSched.todaySegment.startHalfHizb).toBe(2);
+    expect(migratedSched.todaySegment.startPage).toBe(7);
+    expect(migratedSched.todaySegment.endPage).toBe(11);
+    expect(migratedSched.todayDueReviews).toHaveLength(1);
+    expect(migratedSched.todayDueReviews[0].segment.startHalfHizb).toBe(1);
+
+    // 2) Manual ledger tick of ن1 on نصف حزب immediately moves active Wird to ن2 (الحزب 1 — النصف الثاني)
+    const manualTickPlan: ContinuousPlanConfig = {
+      ...createDefaultContinuousPlan(today),
+      completedHalfHizbs: [
+        {
+          halfHizbNumber: 1,
+          khatmaCycle: 1,
+          completedOnDayKey: getDayKey(today),
+          completedAt: today.getTime(),
+          source: 'manual',
+        },
+      ],
+    };
+    const manualSched = buildContinuousSchedule({
+      plan: manualTickPlan,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      now: today,
+    });
+    expect(manualSched.todaySegment.startHalfHizb).toBe(2);
+    expect(manualSched.todaySegment.startPage).toBe(7);
+    expect(manualSched.todaySegment.endPage).toBe(11);
+
+    // 3) Listening 2× via real audio automatically marks both stations completed
+    const audioPlan = createDefaultContinuousPlan(today);
+    const audioSched = buildContinuousSchedule({
+      plan: audioPlan,
+      cards: [],
+      logs: [
+        { pageNumber: 2, surahNumber: 2, mode: 'focused_listen', grade: 'good', durationSec: 14 * 60, reciterId: 'alafasy', timestamp: today.getTime() - 200_000 },
+        { pageNumber: 4, surahNumber: 2, mode: 'focused_listen', grade: 'good', durationSec: 14 * 60, reciterId: 'alafasy', timestamp: today.getTime() - 100_000 },
+      ],
+      liveSessionListenSec: 0,
+      now: today,
+    });
+    expect(audioSched.dailyCompletedCount).toBe(2);
+    expect(audioSched.dailySlotTasks.every((t) => t.completed)).toBe(true);
+  });
 });

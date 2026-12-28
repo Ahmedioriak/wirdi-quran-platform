@@ -19,10 +19,11 @@ import {
   StepForward,
 } from 'lucide-react';
 import type { ReviewLogRecord, SrsCardRecord } from '../db/wirdiDb';
-import type { DailyHalfHizbSpan } from '../data/quranMeta';
+import { getHalfHizbMeta, type DailyHalfHizbSpan } from '../data/quranMeta';
 import {
   advanceToNextHalfHizbDay,
   buildContinuousSchedule,
+  commitCompletedDayIfAllDone,
   DAILY_REPEAT_OPTIONS,
   DAILY_UNIT_OPTIONS,
   DEFAULT_CONTINUOUS_PLAN,
@@ -148,6 +149,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const total = schedule.dailySlotTasks.length;
   const allDone = total > 0 && schedule.dailyCompletedCount === total;
   const remainingSummary = useMemo(() => getRemainingTodayRoundsSummary(schedule), [schedule]);
+  const singleHalfMeta = useMemo(
+    () => (segment.spanHalfHizbs === 1 ? getHalfHizbMeta(segment.startHalfHizb) : null),
+    [segment.spanHalfHizbs, segment.startHalfHizb],
+  );
+
+  // Auto-commit today's completion when all stations finish via real audio playback
+  useEffect(() => {
+    if (!allDone) return;
+    let cancelled = false;
+    void commitCompletedDayIfAllDone(plan, schedule).then((updated) => {
+      if (!cancelled && updated) {
+        setPlan(updated);
+        onPlanMutated();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [allDone, plan, schedule, onPlanMutated]);
 
   const stations: DayStation[] = TASK_SLOT_ORDER.filter((slotId) =>
     schedule.dailySlotTasks.some((t) => t.slotId === slotId),
@@ -341,6 +361,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   {segment.shortCodeAr}
                 </h1>
                 <p className="mt-1.5 text-sm leading-relaxed text-on-ground-2">
+                  {singleHalfMeta ? (
+                    <>
+                      <span className="font-medium text-on-ground">
+                        الحزب {singleHalfMeta.hizbNumber} —{' '}
+                        {singleHalfMeta.halfInHizb === 1 ? 'النصف الأول' : 'النصف الثاني'}
+                      </span>
+                      <span className="mx-1.5 opacity-60">•</span>
+                    </>
+                  ) : null}
                   {plain(segment.surahRangeAr)}،{' '}
                   <span className="whitespace-nowrap">{pageSpan(segment.startPage, segment.endPage)}</span>
                   <span className="mx-1.5 opacity-60">•</span>
