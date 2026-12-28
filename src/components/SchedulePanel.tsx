@@ -192,9 +192,10 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
                           </div>
                         ) : null}
                       </div>
-                      <div className="w-16 shrink-0 text-end">
+                      <div className="w-20 shrink-0 text-end">
                         <div className="tabular text-xs font-medium">{formatDuration(row.estimatedMin)}</div>
-                        <div className="mt-1.5 flex h-1.5 justify-start overflow-hidden rounded-full bg-sunken" aria-hidden="true">
+                        <div className="tabular text-[10px] text-ink-2">{row.totalListens} جولات</div>
+                        <div className="mt-1 flex h-1.5 justify-start overflow-hidden rounded-full bg-sunken" aria-hidden="true">
                           <span
                             className={cx('rounded-full', row.isToday ? 'bg-accent' : 'bg-primary')}
                             style={{ width: `${(row.estimatedMin / maxMin) * 100}%` }}
@@ -244,22 +245,23 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
         <>
           <section className="on-ground rounded-[1.75rem] bg-ground p-6 text-on-ground sm:p-8">
             <h2 className="font-kufi text-2xl leading-snug font-semibold">
-              {schedule.dayOneRepeats === 2
-                ? 'سبع مرات على ثلاثين يوماً'
-                : schedule.dayOneRepeats === 3
-                  ? 'ثماني مرات على ثلاثين يوماً'
-                  : schedule.dayOneRepeats === 4
-                    ? 'تسع مرات على ثلاثين يوماً'
-                    : 'عشر مرات على ثلاثين يوماً'}
+              {(() => {
+                const total30 = schedule.dayOneRepeats + 5 * schedule.reviewRepeats;
+                if (total30 === 7) return 'سبع مرات على ثلاثين يوماً';
+                if (total30 === 8) return 'ثماني مرات على ثلاثين يوماً';
+                if (total30 === 9) return 'تسع مرات على ثلاثين يوماً';
+                if (total30 === 10) return 'عشر مرات على ثلاثين يوماً';
+                return `${total30} مرة على ثلاثين يوماً`;
+              })()}
             </h2>
             <p className="mt-2 max-w-prose text-sm leading-loose text-on-ground-2">
-              لا تُعِد المقطع عشرات المرات في يوم واحد، ولا تتركه بعد أول سماع. عُد إليه على فترات تتباعد، ولا تنتظر
-              حفظه كاملاً لتنتقل إلى ما بعده.
+              تستمع للمقطع الجديد {schedule.dayOneRepeats} مرات يومياً، وعند حلول مراجعات الدروس السابقة تُضاف{' '}
+              {schedule.reviewRepeats === 2 ? 'مرتين لكل مراجعة' : 'مرة لكل مراجعة'} فوق وردك اليومي.
             </p>
             {/* Real spacing: the gap between stops is the gap between days */}
             <ol className="relative mt-8 mb-2 h-16" aria-label="مواعيد الاستماع">
               <span aria-hidden="true" className="absolute inset-x-2 top-3 h-0.5 bg-white/25" />
-              {getSpacedRepeatSchedule(schedule.dayOneRepeats).map((s) => {
+              {getSpacedRepeatSchedule(schedule.dayOneRepeats, schedule.reviewRepeats).map((s) => {
                 const x = (Math.log(s.dayNumber) / Math.log(30)) * 92;
                 return (
                   <li key={s.dayNumber} className="absolute top-0 flex w-8 flex-col items-center" style={{ insetInlineStart: `${x}%` }}>

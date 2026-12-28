@@ -32,6 +32,7 @@ import {
   createDefaultContinuousPlan,
   DAILY_REPEAT_OPTIONS,
   DAILY_UNIT_OPTIONS,
+  getDailyUnitListenCounts,
   getDailyUnitTimeProjection,
   getDayKey,
   getDueReviewSegmentsForDay,
@@ -719,5 +720,78 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     });
     expect(audioSched.dailyCompletedCount).toBe(2);
     expect(audioSched.dailySlotTasks.every((t) => t.completed)).toBe(true);
+  });
+
+  it('adds due review listens on top of 5 daily repeats (5+1=6, 5+2=7, week 8/11, month 10/15) in chronological slot order', () => {
+    const alafasy = getReciterById('alafasy');
+
+    // 1) 5 daily repeats + 1 listen per due review
+    expect(getDailyUnitListenCounts(5, 1)).toEqual({
+      afterDayListens: 5,
+      afterWeekListens: 8,
+      afterMonthListens: 10,
+      afterWeekReviewListens: 3,
+      afterMonthReviewListens: 5,
+    });
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 5, 1)).toEqual({
+      afterDayMin: 65,
+      afterWeekMin: 104,
+      afterMonthMin: 130,
+    });
+
+    // 2) 5 daily repeats + 2 listens per due review (1 due review -> 5 + 2 = 7 stations!)
+    expect(getDailyUnitListenCounts(5, 2)).toEqual({
+      afterDayListens: 5,
+      afterWeekListens: 11,
+      afterMonthListens: 15,
+      afterWeekReviewListens: 6,
+      afterMonthReviewListens: 10,
+    });
+    expect(getDailyUnitTimeProjection(DAILY_UNIT_OPTIONS[0], alafasy.avgMinPerHalfHizb, 5, 2)).toEqual({
+      afterDayMin: 65,
+      afterWeekMin: 143,
+      afterMonthMin: 195,
+    });
+
+    // Day 2 (1 due review) with 5 repeats + 2 listens per review = 7 stations in chronological order!
+    const day2 = new Date(2026, 11, 29, 9, 0, 0);
+    const planDay2Rev2: ContinuousPlanConfig = {
+      ...createDefaultContinuousPlan(new Date(2026, 11, 28, 9, 0, 0)),
+      dayOneRepeats: 5,
+      reviewRepeats: 2,
+      completedDaysCount: 1,
+      lastCompletedCalendarKey: '2026-12-28',
+    };
+    const schedDay2 = buildContinuousSchedule({
+      plan: planDay2Rev2,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      reciterMinPerHalfHizb: alafasy.avgMinPerHalfHizb,
+      now: day2,
+    });
+    expect(schedDay2.dailySlotTasks).toHaveLength(7); // 5 new + 2 review listens = 7!
+    const slotOrder = { after_fajr: 0, during_work: 1, after_dhuhr: 2, evening: 3 };
+    const ranks = schedDay2.dailySlotTasks.map((t) => slotOrder[t.slotId]);
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+
+    // Day 4 (2 due reviews) with 5 repeats + 1 listen per review = 7 stations!
+    const planDay4Rev1: ContinuousPlanConfig = {
+      ...createDefaultContinuousPlan(new Date(2026, 11, 25, 9, 0, 0)),
+      dayOneRepeats: 5,
+      reviewRepeats: 1,
+      completedDaysCount: 3,
+      lastCompletedCalendarKey: '2026-12-28',
+    };
+    const schedDay4 = buildContinuousSchedule({
+      plan: planDay4Rev1,
+      cards: [],
+      logs: [],
+      liveSessionListenSec: 0,
+      reciterMinPerHalfHizb: alafasy.avgMinPerHalfHizb,
+      now: day2,
+    });
+    expect(schedDay4.dailySlotTasks).toHaveLength(7); // 5 new + 2 reviews = 7!
+    expect(schedDay4.weeklyTable[0].totalListens).toBe(7);
   });
 });

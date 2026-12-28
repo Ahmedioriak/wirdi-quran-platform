@@ -17,6 +17,7 @@ export interface SpacedListenStage {
 }
 
 export type DailyRepeatCount = 2 | 3 | 4 | 5;
+export type ReviewRepeatCount = 1 | 2;
 
 export interface DailyRepeatOption {
   count: DailyRepeatCount;
@@ -33,16 +34,34 @@ export const DAILY_REPEAT_OPTIONS: readonly DailyRepeatOption[] = [
   { count: 5, labelAr: '5 مرات يومياً', shortLabelAr: '5 مرات', monthTotalListens: 10, hintAr: 'تثبيت مكثف (10/شهر)' },
 ] as const;
 
+export const REVIEW_REPEAT_OPTIONS: readonly { count: ReviewRepeatCount; labelAr: string; hintAr: string }[] = [
+  { count: 1, labelAr: 'مرة واحدة لكل مراجعة', hintAr: 'الأساسي (مثلاً 5 جديد + مراجعة = 6)' },
+  { count: 2, labelAr: 'مرتان لكل مراجعة', hintAr: 'تثبيت مضاعف (مثلاً 5 جديد + 2 = 7)' },
+] as const;
+
 export function normalizeDailyRepeatCount(value: unknown): DailyRepeatCount {
   return value === 2 || value === 3 || value === 4 || value === 5 ? value : 2;
 }
 
-export function getSpacedRepeatSchedule(dayOneRepeats: DailyRepeatCount = 2): readonly SpacedListenStage[] {
-  const safe = normalizeDailyRepeatCount(dayOneRepeats);
-  const dayOneLabel = safe === 2 ? 'اليوم الأول (مرتان)' : `اليوم الأول (${safe} مرات)`;
+export function normalizeReviewRepeatCount(value: unknown): ReviewRepeatCount {
+  return value === 2 ? 2 : 1;
+}
+
+export function getSpacedRepeatSchedule(
+  dayOneRepeats: DailyRepeatCount = 2,
+  reviewRepeats: ReviewRepeatCount = 1,
+): readonly SpacedListenStage[] {
+  const safeDayOne = normalizeDailyRepeatCount(dayOneRepeats);
+  const safeRev = normalizeReviewRepeatCount(reviewRepeats);
+  const dayOneLabel = safeDayOne === 2 ? 'اليوم الأول (مرتان)' : `اليوم الأول (${safeDayOne} مرات)`;
+  const revUnit = safeRev === 2 ? 'مرتان' : 'مرة';
   return [
-    { dayNumber: 1, offsetDays: 0, listensRequired: safe, labelAr: dayOneLabel },
-    ...HALF_HIZB_REPEAT_SCHEDULE.slice(1),
+    { dayNumber: 1, offsetDays: 0, listensRequired: safeDayOne, labelAr: dayOneLabel },
+    { dayNumber: 2, offsetDays: 1, listensRequired: safeRev, labelAr: `اليوم الثاني (${revUnit})` },
+    { dayNumber: 4, offsetDays: 3, listensRequired: safeRev, labelAr: `اليوم الرابع (${revUnit})` },
+    { dayNumber: 7, offsetDays: 6, listensRequired: safeRev, labelAr: `اليوم السابع (${revUnit})` },
+    { dayNumber: 14, offsetDays: 13, listensRequired: safeRev, labelAr: `اليوم الرابع عشر (${revUnit})` },
+    { dayNumber: 30, offsetDays: 29, listensRequired: safeRev, labelAr: `اليوم الثلاثون (${revUnit})` },
   ];
 }
 
@@ -103,20 +122,46 @@ export interface DailyUnitTimeProjection {
   afterMonthMin: number;
 }
 
+export interface DailyUnitListenCounts {
+  afterDayListens: number;
+  afterWeekListens: number;
+  afterMonthListens: number;
+  afterWeekReviewListens: number;
+  afterMonthReviewListens: number;
+}
+
+export function getDailyUnitListenCounts(
+  dayOneRepeats: DailyRepeatCount = 2,
+  reviewRepeats: ReviewRepeatCount = 1,
+): DailyUnitListenCounts {
+  const safeNew = normalizeDailyRepeatCount(dayOneRepeats);
+  const safeRev = normalizeReviewRepeatCount(reviewRepeats);
+  const afterWeekReviewListens = 3 * safeRev;
+  const afterMonthReviewListens = 5 * safeRev;
+  return {
+    afterDayListens: safeNew,
+    afterWeekListens: safeNew + afterWeekReviewListens,
+    afterMonthListens: safeNew + afterMonthReviewListens,
+    afterWeekReviewListens,
+    afterMonthReviewListens,
+  };
+}
+
 export function getDailyUnitTimeProjection(
   option: DailyUnitOption,
   reciterMinPerHalfHizb?: number,
   dayOneRepeats: DailyRepeatCount = 2,
+  reviewRepeats: ReviewRepeatCount = 1,
 ): DailyUnitTimeProjection {
-  const safeRepeats = normalizeDailyRepeatCount(dayOneRepeats);
+  const counts = getDailyUnitListenCounts(dayOneRepeats, reviewRepeats);
   const unitMin =
     typeof reciterMinPerHalfHizb === 'number' && reciterMinPerHalfHizb > 0
       ? Math.round(reciterMinPerHalfHizb * option.spanHalfHizbs)
       : option.estimatedMinPerListen;
   return {
-    afterDayMin: unitMin * safeRepeats,
-    afterWeekMin: unitMin * (safeRepeats + 3),
-    afterMonthMin: unitMin * (safeRepeats + 5),
+    afterDayMin: unitMin * counts.afterDayListens,
+    afterWeekMin: unitMin * counts.afterWeekListens,
+    afterMonthMin: unitMin * counts.afterMonthListens,
   };
 }
 
@@ -159,6 +204,8 @@ export interface ContinuousPlanConfig {
   dailyHalfHizbs: DailyHalfHizbSpan;
   /** Number of times to repeat today's new segment on Day 1 (2 = baseline, or 3 / 4 / 5) */
   dayOneRepeats?: DailyRepeatCount;
+  /** Number of listens per due spaced-repetition review lesson (1 = baseline, or 2) */
+  reviewRepeats?: ReviewRepeatCount;
   completedTaskIds: string[];
   /** Internal authoritative completion ledger preventing skipped or repeated half-hizbs across pace changes */
   completedHalfHizbs?: CompletedHalfHizbEntry[];
@@ -193,6 +240,7 @@ export function createDefaultContinuousPlan(now = new Date()): ContinuousPlanCon
     startingHalfHizb: 1,
     dailyHalfHizbs: 1,
     dayOneRepeats: 2,
+    reviewRepeats: 1,
     completedTaskIds: [],
     completedHalfHizbs: [],
     completedDaysCount: 0,
@@ -448,6 +496,8 @@ export interface WeeklyDayRow {
   isToday: boolean;
   newSegment: SegmentRangeMeta;
   reviews: DueReviewSegment[];
+  /** Total stations/listens on this day: dayOneRepeats + reviews.length * reviewRepeats */
+  totalListens: number;
   estimatedMin: number;
 }
 
@@ -473,6 +523,7 @@ export interface ContinuousScheduleSummary {
   dateLabelAr: string;
   unitOption: DailyUnitOption;
   dayOneRepeats: DailyRepeatCount;
+  reviewRepeats: ReviewRepeatCount;
   khatmaCycle: number;
   khatmaPercent: number;
   todaySegment: SegmentRangeMeta;
@@ -607,11 +658,13 @@ export async function loadContinuousPlan(): Promise<ContinuousPlanConfig> {
   const span = chosen.dailyHalfHizbs;
   const validSpan: DailyHalfHizbSpan = span === 1 || span === 2 || span === 3 || span === 4 ? span : 1;
   const validRepeats = normalizeDailyRepeatCount(chosen.dayOneRepeats);
+  const validReviewRepeats = normalizeReviewRepeatCount(chosen.reviewRepeats);
   const normalized = migrateLegacyCompletedPlan({
     ...createDefaultContinuousPlan(),
     ...chosen,
     dailyHalfHizbs: validSpan,
     dayOneRepeats: validRepeats,
+    reviewRepeats: validReviewRepeats,
   });
   savePlanMirrorSync(normalized);
   return normalized;
@@ -641,6 +694,7 @@ export function buildContinuousSchedule(params: {
 
   const span = plan.dailyHalfHizbs;
   const dayOneRepeats = normalizeDailyRepeatCount(plan.dayOneRepeats);
+  const reviewRepeats = normalizeReviewRepeatCount(plan.reviewRepeats);
   const unitOption = getDailyUnitOption(span);
   const baseMinPerHalfHizb =
     typeof params.reciterMinPerHalfHizb === 'number' && params.reciterMinPerHalfHizb > 0
@@ -859,47 +913,74 @@ export function buildContinuousSchedule(params: {
 
   for (const rev of dhuhrReviews) {
     const revMin = Math.max(4, Math.round(baseMinPerHalfHizb * rev.segment.spanHalfHizbs));
-    const id = `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:dhuhr:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
-    dailySlotTasks.push({
-      id,
-      slotId: 'after_dhuhr',
-      slotLabelAr: 'بعد الظهر',
-      title: `${rev.stageLabelAr}: ${rev.segment.shortCodeAr}`,
-      subtitle: `${rev.segment.surahRangeAr} • ص ${rev.segment.startPage}–${rev.segment.endPage}`,
-      listeningStyle: 'focused',
-      listeningStyleAr: 'استماع مركّز للمراجعة',
-      startHalfHizb: rev.segment.startHalfHizb,
-      spanHalfHizbs: rev.segment.spanHalfHizbs,
-      startPage: rev.segment.startPage,
-      endPage: rev.segment.endPage,
-      estimatedMin: revMin,
-      ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin),
-      completed: completedSet.has(id),
-      stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
-    });
+    const revAudio = getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin);
+    for (let pass = 1; pass <= reviewRepeats; pass++) {
+      const id =
+        pass === 1
+          ? `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:dhuhr:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`
+          : `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:dhuhr:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}:r${pass}`;
+      dailySlotTasks.push({
+        id,
+        slotId: 'after_dhuhr',
+        slotLabelAr: 'بعد الظهر',
+        title:
+          reviewRepeats === 1
+            ? `${rev.stageLabelAr}: ${rev.segment.shortCodeAr}`
+            : `${rev.stageLabelAr} (${pass}/${reviewRepeats}): ${rev.segment.shortCodeAr}`,
+        subtitle: `${rev.segment.surahRangeAr} • ص ${rev.segment.startPage}–${rev.segment.endPage}`,
+        listeningStyle: 'focused',
+        listeningStyleAr: 'استماع مركّز للمراجعة',
+        startHalfHizb: rev.segment.startHalfHizb,
+        spanHalfHizbs: rev.segment.spanHalfHizbs,
+        startPage: rev.segment.startPage,
+        endPage: rev.segment.endPage,
+        estimatedMin: revMin,
+        ...revAudio,
+        completed: completedSet.has(id) || revAudio.listenPassesToday >= pass,
+        stageBadgeAr: reviewRepeats === 1 ? `اليوم ${rev.stageDayNumber}` : `اليوم ${rev.stageDayNumber} (${pass}/${reviewRepeats})`,
+      });
+    }
   }
 
   for (const rev of eveningReviews) {
     const revMin = Math.max(4, Math.round(baseMinPerHalfHizb * rev.segment.spanHalfHizbs));
-    const id = `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:evening:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`;
-    dailySlotTasks.push({
-      id,
-      slotId: 'evening',
-      slotLabelAr: 'أثناء المساء',
-      title: `${rev.stageLabelAr}: ${rev.segment.shortCodeAr}`,
-      subtitle: `${rev.segment.surahRangeAr} • ص ${rev.segment.startPage}–${rev.segment.endPage} (مع توقف للاسترجاع)`,
-      listeningStyle: 'recall',
-      listeningStyleAr: 'استرجاع: أوقف القارئ وأكمل الآية',
-      startHalfHizb: rev.segment.startHalfHizb,
-      spanHalfHizbs: rev.segment.spanHalfHizbs,
-      startPage: rev.segment.startPage,
-      endPage: rev.segment.endPage,
-      estimatedMin: revMin,
-      ...getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin),
-      completed: completedSet.has(id),
-      stageBadgeAr: `اليوم ${rev.stageDayNumber}`,
-    });
+    const revAudio = getSegmentListeningToday(rev.segment.startPage, rev.segment.endPage, revMin);
+    for (let pass = 1; pass <= reviewRepeats; pass++) {
+      const id =
+        pass === 1
+          ? `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:evening:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}`
+          : `day:${dayIndex}:s${rev.segment.spanHalfHizbs}:evening:hh${rev.segment.startHalfHizb}:d${rev.stageDayNumber}:r${pass}`;
+      dailySlotTasks.push({
+        id,
+        slotId: 'evening',
+        slotLabelAr: 'أثناء المساء',
+        title:
+          reviewRepeats === 1
+            ? `${rev.stageLabelAr}: ${rev.segment.shortCodeAr}`
+            : `${rev.stageLabelAr} (${pass}/${reviewRepeats}): ${rev.segment.shortCodeAr}`,
+        subtitle: `${rev.segment.surahRangeAr} • ص ${rev.segment.startPage}–${rev.segment.endPage} (مع توقف للاسترجاع)`,
+        listeningStyle: 'recall',
+        listeningStyleAr: 'استرجاع: أوقف القارئ وأكمل الآية',
+        startHalfHizb: rev.segment.startHalfHizb,
+        spanHalfHizbs: rev.segment.spanHalfHizbs,
+        startPage: rev.segment.startPage,
+        endPage: rev.segment.endPage,
+        estimatedMin: revMin,
+        ...revAudio,
+        completed: completedSet.has(id) || revAudio.listenPassesToday >= pass,
+        stageBadgeAr: reviewRepeats === 1 ? `اليوم ${rev.stageDayNumber}` : `اليوم ${rev.stageDayNumber} (${pass}/${reviewRepeats})`,
+      });
+    }
   }
+
+  // Keep daily stations in strict chronological time-slot order (الفجر -> العمل -> الظهر -> المساء)
+  const slotRank: Record<DailySlotId, number> = {
+    after_fajr: 0,
+    during_work: 1,
+    after_dhuhr: 2,
+    evening: 3,
+  };
+  dailySlotTasks.sort((a, b) => slotRank[a.slotId] - slotRank[b.slotId]);
 
   // ---- 7-DAY WEEKLY ROLLING TABLE ----
   const weeklyTable: WeeklyDayRow[] = Array.from({ length: 7 }, (_, offset) => {
@@ -913,12 +994,14 @@ export function buildContinuousSchedule(params: {
               ((((ledger.nextHalfHizb - 1 + (todayTargetSatisfiedByLedger ? (offset - 1) * span : todaySegment.spanHalfHizbs + (offset - 1) * span)) % TOTAL_HALF_HIZBS) + TOTAL_HALF_HIZBS) % TOTAL_HALF_HIZBS) + 1,
               span,
             )
-          : getSegmentForDayIndex(dIdx, span, params.plan.startingHalfHizb).segment;
-    const revs = offset === 0 ? todayDueReviews : getDueReviewSegmentsForDay(dIdx, span, params.plan.startingHalfHizb);
+          : getSegmentForDayIndex(dIdx, span, plan.startingHalfHizb).segment;
+    const revs = offset === 0 ? todayDueReviews : getDueReviewSegmentsForDay(dIdx, span, plan.startingHalfHizb);
+    const totalListens = dayOneRepeats + revs.length * reviewRepeats;
     const estMin =
       offset === 0
-        ? dayOneRepeats * minPerListen + revs.reduce((s, r) => s + Math.round(baseMinPerHalfHizb * r.segment.spanHalfHizbs), 0)
-        : dayOneRepeats * fullUnitMinPerListen + revs.length * fullUnitMinPerListen;
+        ? dayOneRepeats * minPerListen +
+          revs.reduce((s, r) => s + Math.round(baseMinPerHalfHizb * r.segment.spanHalfHizbs) * reviewRepeats, 0)
+        : dayOneRepeats * fullUnitMinPerListen + revs.length * reviewRepeats * fullUnitMinPerListen;
     return {
       dayIndex: dIdx,
       dayNameAr: dateObj.toLocaleDateString('ar-SA', { weekday: 'long' }),
@@ -926,6 +1009,7 @@ export function buildContinuousSchedule(params: {
       isToday: offset === 0,
       newSegment: segment,
       reviews: revs,
+      totalListens,
       estimatedMin: estMin,
     };
   });
@@ -995,8 +1079,8 @@ export function buildContinuousSchedule(params: {
     {
       id: `monthly:${monthKey}:day30-milestones`,
       period: 'monthly',
-      title: `إتمام دورة الـ ${dayOneRepeats + 5} استماعات (محطتا اليوم 14 واليوم 30)`,
-      subtitle: `المقاطع التي أتمت ${dayOneRepeats + 5} استماعات موزعة على شهر: ${completedFull7ListenCount} مقطع`,
+      title: `إتمام دورة الـ ${dayOneRepeats + 5 * reviewRepeats} استماعات (محطتا اليوم 14 واليوم 30)`,
+      subtitle: `المقاطع التي أتمت ${dayOneRepeats + 5 * reviewRepeats} استماعات موزعة على شهر: ${completedFull7ListenCount} مقطع`,
       estimatedMin: 60,
       completed: completedSet.has(`monthly:${monthKey}:day30-milestones`),
       progressCurrent: Math.min(30, completedFull7ListenCount),
@@ -1029,7 +1113,7 @@ export function buildContinuousSchedule(params: {
   const dailyRemainingMin = Math.max(0, Math.min(uncheckedTasksMin, dailyTotalMin - todayListenedMin));
   const dailyExtraMin = Math.max(0, todayListenedMin - dailyTotalMin);
   const weeklyRemainingMin = Math.max(0, weeklyTotalMin - weekListenedMin);
-  const monthlyTotalMin = 30 * (dayOneRepeats * fullUnitMinPerListen + 3 * fullUnitMinPerListen);
+  const monthlyTotalMin = 30 * (dayOneRepeats * fullUnitMinPerListen + 5 * reviewRepeats * fullUnitMinPerListen);
   const monthlyRemainingMin = Math.max(0, monthlyTotalMin - monthListenedMin);
 
   const dateLabelAr = now.toLocaleDateString('ar-SA', {
@@ -1096,6 +1180,7 @@ export function buildContinuousSchedule(params: {
     dateLabelAr,
     unitOption,
     dayOneRepeats,
+    reviewRepeats,
     khatmaCycle,
     khatmaPercent: ledger.hasLedgerHistory
       ? ledger.percentComplete
@@ -1386,7 +1471,8 @@ export function getRemainingTodayRoundsSummary(
   if (allCompleted) {
     remainingLabelAr = 'أتممت جميع جولات اليوم';
   } else if (remainingNewTasks.length > 0 && remainingReviewTasks.length > 0) {
-    remainingLabelAr = `بقي ${formatRoundsCountAr(remainingNewTasks.length)} + ${formatReviewsCountAr(remainingReviewTasks.length)}`;
+    const totalRem = remainingNewTasks.length + remainingReviewTasks.length;
+    remainingLabelAr = `بقي ${totalRem} محطات (${remainingNewTasks.length} جديد + ${remainingReviewTasks.length} مراجعة)`;
   } else if (remainingNewTasks.length > 0) {
     remainingLabelAr =
       remainingNewTasks.length === 1
@@ -1568,6 +1654,33 @@ export async function setDailyRepeatCount(
   const updated: ContinuousPlanConfig = {
     ...plan,
     dayOneRepeats: safeNext,
+    completedDaysCount,
+    lastCompletedCalendarKey,
+    updatedAt: now.getTime(),
+  };
+  await saveContinuousPlan(updated);
+  return updated;
+}
+
+export async function setReviewRepeatCount(
+  plan: ContinuousPlanConfig,
+  reviewRepeats: ReviewRepeatCount,
+  now = new Date(),
+): Promise<ContinuousPlanConfig> {
+  const todayKey = getDayKey(now);
+  const safeNext = normalizeReviewRepeatCount(reviewRepeats);
+  const prev = normalizeReviewRepeatCount(plan.reviewRepeats);
+  let completedDaysCount = Math.max(0, Math.trunc(plan.completedDaysCount ?? 0));
+  let lastCompletedCalendarKey = plan.lastCompletedCalendarKey ?? null;
+
+  if (lastCompletedCalendarKey === todayKey && safeNext > prev) {
+    completedDaysCount = Math.max(0, completedDaysCount - 1);
+    lastCompletedCalendarKey = null;
+  }
+
+  const updated: ContinuousPlanConfig = {
+    ...plan,
+    reviewRepeats: safeNext,
     completedDaysCount,
     lastCompletedCalendarKey,
     updatedAt: now.getTime(),
