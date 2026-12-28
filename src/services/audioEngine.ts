@@ -1644,6 +1644,7 @@ class SmartQuranAudioEngine {
     this.pausedForHifzEcho = true;
     this.audio?.pause();
 
+    const currentItem = this.hifzItems[this.hifzIndex];
     const waitMs = computeHifzRepeatDurationMs(
       reciterAyahMs,
       this.state.playbackRate,
@@ -1653,6 +1654,15 @@ class SmartQuranAudioEngine {
 
     this.state = {
       ...this.state,
+      ...(currentItem
+        ? {
+            surahNumber: currentItem.surah,
+            ayahNumber: currentItem.ayah,
+            pageNumber: currentItem.page,
+            activeVerseKey: currentItem.verseKey,
+            activeWordPosition: null,
+          }
+        : {}),
       isPlaying: true,
       status: 'playing',
       hifzEchoActive: true,
@@ -2139,7 +2149,7 @@ class SmartQuranAudioEngine {
     const prevSurah = this.state.surahNumber;
     const prevAyah = this.state.ayahNumber;
 
-    if (this.timestamps.length > 0) {
+    if (this.timestamps.length > 0 && !this.state.hifzEchoActive) {
       const match = this.timestamps.find((t) => currentMs >= t.timestampFrom && currentMs <= t.timestampTo);
       if (match) {
         activeVerseKey = match.verseKey;
