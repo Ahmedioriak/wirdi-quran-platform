@@ -1,25 +1,45 @@
 /**
- * Vercel Serverless Function: Google Arabic Text-to-Speech (`/api/tts`).
- * Supports all official Google Cloud Arabic voices (Chirp 3 HD, WaveNet A/B/C/D) when
- * `GOOGLE_TTS_API_KEY` is set in Vercel Environment Variables (or passed via `x-google-tts-key`),
- * and falls back cleanly to free Google TTS (`translate.google.com/translate_tts`) otherwise.
+ * Vercel Serverless Function: Arabic Neural Text-to-Speech (`/api/tts`).
+ * Default voice: **فهد — كويتي واضح (`ar-KW-FahedNeural`)** via Microsoft Neural TTS (`msedge-tts`).
+ * Also supports Hamed (`ar-SA-HamedNeural`), Hamdan (`ar-AE-HamdanNeural`), Shakir (`ar-EG-ShakirNeural`),
+ * Zariyah (`ar-SA-ZariyahNeural`), official Google Cloud voices (when `GOOGLE_TTS_API_KEY` is provided),
+ * and free Google TTS fallback.
  */
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
-const MAX_TEXT_LENGTH = 260;
+const MAX_TEXT_LENGTH = 550;
+
+const ALLOWED_MS_NEURAL_VOICES = new Set([
+  'ar-KW-FahedNeural',
+  'ar-SA-HamedNeural',
+  'ar-AE-HamdanNeural',
+  'ar-EG-ShakirNeural',
+  'ar-SA-ZariyahNeural',
+]);
 
 const ALLOWED_CLOUD_VOICES = new Set([
   'ar-XA-Chirp3-HD-Charon',
   'ar-XA-Chirp3-HD-Fenrir',
   'ar-XA-Chirp3-HD-Orus',
   'ar-XA-Chirp3-HD-Aoede',
-  'ar-XA-Chirp3-HD-Leda',
   'ar-XA-Wavenet-B',
   'ar-XA-Wavenet-C',
   'ar-XA-Wavenet-A',
   'ar-XA-Wavenet-D',
-  'ar-XA-Standard-B',
-  'ar-XA-Standard-A',
 ]);
+
+async function synthesizeMsNeural(text: string, voiceName: string): Promise<Buffer | null> {
+  const safeVoice = ALLOWED_MS_NEURAL_VOICES.has(voiceName) ? voiceName : 'ar-KW-FahedNeural';
+  const tts = new MsEdgeTTS();
+  await tts.setMetadata(safeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(text);
+  const chunks: Buffer[] = [];
+  for await (const chunk of audioStream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const buf = Buffer.concat(chunks);
+  return buf.byteLength > 200 ? buf : null;
+}
 
 async function synthesizeGoogleCloud(
   apiKey: string,
@@ -49,7 +69,7 @@ export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const rawText = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim();
   const lang = (url.searchParams.get('lang') || 'ar').replace(/[^a-zA-Z-]/g, '') || 'ar';
-  const requestedVoice = (url.searchParams.get('voice') || 'ar-XA-Chirp3-HD-Charon').trim();
+  const requestedVoice = (url.searchParams.get('voice') || 'ar-KW-FahedNeural').trim();
   const statusCheck = url.searchParams.get('status') === '1';
 
   const headerKey = (request.headers.get('x-google-tts-key') || '').trim();
@@ -59,9 +79,10 @@ export async function GET(request: Request): Promise<Response> {
   if (statusCheck) {
     return new Response(
       JSON.stringify({
+        defaultVoice: 'ar-KW-FahedNeural',
+        msNeuralAvailable: true,
         googleCloudConfigured: Boolean(serverKey),
         freeGoogleTtsAvailable: true,
-        supportedVoices: Array.from(ALLOWED_CLOUD_VOICES),
       }),
       {
         status: 200,
@@ -79,11 +100,31 @@ export async function GET(request: Request): Promise<Response> {
 
   const text = rawText.slice(0, MAX_TEXT_LENGTH);
 
-  // Tier 1: Official Google Cloud TTS (Chirp 3 HD / WaveNet) when key is present & not explicitly google-free
-  if (effectiveKey && requestedVoice !== 'google-free') {
+  // Tier 1: Microsoft Neural Voices (Default: ar-KW-FahedNeural — فهد كويتي واضح)
+  if (ALLOWED_MS_NEURAL_VOICES.has(requestedVoice)) {
+    try {
+      const audioBuf = await synthesizeMsNeural(text, requestedVoice);
+      if (audioBuf) {
+        return new Response(audioBuf, {
+          status: 200,
+          headers: {
+            'Content-Type': 'audio/mpeg',
+            'Content-Length': String(audioBuf.byteLength),
+            'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+            'X-TTS-Provider': 'ms-neural-tts',
+            'X-TTS-Voice': requestedVoice,
+          },
+        });
+      }
+    } catch {
+      // Fall through to Google fallback below
+    }
+  }
+
+  // Tier 2: Official Google Cloud TTS (Chirp 3 HD / WaveNet) when key is present
+  if (effectiveKey && ALLOWED_CLOUD_VOICES.has(requestedVoice)) {
     try {
       let result = await synthesizeGoogleCloud(effectiveKey, text, requestedVoice);
-      // If Chirp3-HD isn't enabled in user's region/tier, fall back automatically to WaveNet-B
       if (!result && requestedVoice.includes('Chirp3')) {
         result = await synthesizeGoogleCloud(effectiveKey, text, 'ar-XA-Wavenet-B');
       }
@@ -100,11 +141,11 @@ export async function GET(request: Request): Promise<Response> {
         });
       }
     } catch {
-      // Fall through to free Google TTS
+      // Fall through
     }
   }
 
-  // Tier 2: Free Google Arabic TTS audio stream
+  // Tier 3: Free Google Arabic TTS audio stream fallback
   try {
     const shortText = text.slice(0, 195);
     const googleUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(lang)}&client=tw-ob&q=${encodeURIComponent(shortText)}`;
@@ -116,7 +157,7 @@ export async function GET(request: Request): Promise<Response> {
     });
 
     if (!upstream.ok) {
-      return new Response(JSON.stringify({ error: 'Google TTS unavailable', status: upstream.status }), {
+      return new Response(JSON.stringify({ error: 'TTS unavailable', status: upstream.status }), {
         status: 502,
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
       });
@@ -142,7 +183,7 @@ export async function GET(request: Request): Promise<Response> {
       },
     });
   } catch {
-    return new Response(JSON.stringify({ error: 'Failed to fetch Google TTS audio' }), {
+    return new Response(JSON.stringify({ error: 'Failed to fetch TTS audio' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
     });

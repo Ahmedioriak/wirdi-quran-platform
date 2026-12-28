@@ -5,6 +5,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 /**
  * Serves local audio files (`public/audio/mishary-alafasy/*` and `local-audio/*`) during dev/preview
@@ -66,20 +67,34 @@ function serveLocalAudioPlugin(): Plugin {
     const rawUrl = req.url || '/';
     const reqUrl = rawUrl.split('?')[0];
 
-    // Local Google Arabic TTS endpoint matching Vercel's `/api/tts` serverless function
+    // Local Arabic Neural TTS endpoint matching Vercel's `/api/tts` serverless function
     if (reqUrl === '/api/tts') {
       const parsed = new URL(rawUrl, 'http://127.0.0.1');
-      const text = (parsed.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 260);
+      const text = (parsed.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 550);
       const lang = (parsed.searchParams.get('lang') || 'ar').replace(/[^a-zA-Z-]/g, '') || 'ar';
-      const voice = (parsed.searchParams.get('voice') || 'ar-XA-Chirp3-HD-Charon').trim();
+      const voice = (parsed.searchParams.get('voice') || 'ar-KW-FahedNeural').trim();
       const headerKey = String(req.headers['x-google-tts-key'] || '').trim();
       const serverKey = (process.env.GOOGLE_TTS_API_KEY || '').trim();
       const effectiveKey = headerKey || serverKey;
+      const msVoices = new Set([
+        'ar-KW-FahedNeural',
+        'ar-SA-HamedNeural',
+        'ar-AE-HamdanNeural',
+        'ar-EG-ShakirNeural',
+        'ar-SA-ZariyahNeural',
+      ]);
 
       if (parsed.searchParams.get('status') === '1') {
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ googleCloudConfigured: Boolean(serverKey), freeGoogleTtsAvailable: true }));
+        res.end(
+          JSON.stringify({
+            defaultVoice: 'ar-KW-FahedNeural',
+            msNeuralAvailable: true,
+            googleCloudConfigured: Boolean(serverKey),
+            freeGoogleTtsAvailable: true,
+          }),
+        );
         return;
       }
 
@@ -102,7 +117,7 @@ function serveLocalAudioPlugin(): Plugin {
         if (!upstream.ok || !ct.includes('audio')) {
           res.statusCode = 502;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ error: 'Google TTS unavailable' }));
+          res.end(JSON.stringify({ error: 'TTS unavailable' }));
           return;
         }
         const buf = Buffer.from(await upstream.arrayBuffer());
@@ -116,7 +131,33 @@ function serveLocalAudioPlugin(): Plugin {
       };
 
       (async () => {
-        if (effectiveKey && voice !== 'google-free') {
+        // Tier 1: Microsoft Neural (Default: ar-KW-FahedNeural)
+        if (msVoices.has(voice)) {
+          try {
+            const tts = new MsEdgeTTS();
+            await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+            const { audioStream } = tts.toStream(text);
+            const chunks: Buffer[] = [];
+            for await (const c of audioStream) {
+              chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+            }
+            const buf = Buffer.concat(chunks);
+            if (buf.byteLength > 200) {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'audio/mpeg');
+              res.setHeader('Content-Length', String(buf.byteLength));
+              res.setHeader('Cache-Control', 'public, max-age=86400');
+              res.setHeader('X-TTS-Provider', 'ms-neural-tts');
+              res.setHeader('X-TTS-Voice', voice);
+              res.end(buf);
+              return;
+            }
+          } catch {
+            // Fall through
+          }
+        }
+        // Tier 2: Google Cloud TTS when API key is provided
+        if (effectiveKey && voice.startsWith('ar-XA-')) {
           try {
             const cloudRes = await fetch(
               `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(effectiveKey)}`,
@@ -145,14 +186,14 @@ function serveLocalAudioPlugin(): Plugin {
               }
             }
           } catch {
-            // Fall through to free Google TTS
+            // Fall through
           }
         }
         await sendGoogleFree();
       })().catch(() => {
         res.statusCode = 502;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ error: 'Google TTS fetch failed' }));
+        res.end(JSON.stringify({ error: 'TTS fetch failed' }));
       });
       return;
     }

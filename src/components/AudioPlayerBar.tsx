@@ -410,7 +410,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           <div className="card divide-y divide-line">
             <SwitchRow
               title="الاستماع مع الشرح الصوتي"
-              hint="يتوقف القارئ تلقائياً لنطق الشرح وسبب النزول بصوت Google TTS ثم يكمل"
+              hint="يتوقف القارئ تلقائياً لنطق الشرح وسبب النزول بصوت فهد (أو الصوت المختار) ثم يكمل"
               checked={snapshot.tafsirNarrationEnabled}
               onChange={(v) => {
                 audioEngine.setTafsirNarrationEnabled(v);

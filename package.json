@@ -13,7 +13,8 @@
     "verify:mushaf": "node scripts/verify-mushaf.mjs",
     "download:alafasy": "node scripts/download-alafasy-library.mjs",
     "organize:alafasy": "node scripts/organize-mishary-audio.mjs",
-    "download:tafsir-tts": "node scripts/download-tafsir-tts.mjs"
+    "download:tafsir-tts": "node scripts/download-tafsir-tts.mjs",
+    "download:tafsir-fahed": "python scripts/download-tafsir-fahed.py"
   },
   "dependencies": {
     "@fontsource-variable/readex-pro": "^6.0.1",
@@ -22,6 +23,7 @@
     "@supabase/supabase-js": "^2.121.0",
     "dexie": "^4.4.7",
     "lucide-react": "^1.96.0",
+    "msedge-tts": "^2.1.1",
     "quran-meta": "^7.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

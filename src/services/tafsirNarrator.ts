@@ -9,6 +9,7 @@
 import { getSpokenTafsirForRange } from './tafsirService';
 
 export type TtsProviderUsed =
+  | 'ms-neural-tts'
   | 'google-cloud-tts'
   | 'local-disk'
   | 'offline-cache'
@@ -19,89 +20,84 @@ export type TtsProviderUsed =
 export interface GoogleTtsVoiceOption {
   id: string;
   labelAr: string;
-  tier: 'cloud_hd' | 'cloud_wavenet' | 'free';
+  tier: 'ms_neural' | 'cloud_hd' | 'cloud_wavenet' | 'free';
   gender: 'male' | 'female';
   hintAr: string;
 }
 
+export const DEFAULT_NARRATOR_VOICE_ID = 'ar-KW-FahedNeural';
+
 export const GOOGLE_TTS_VOICES: readonly GoogleTtsVoiceOption[] = [
   {
-    id: 'ar-XA-Chirp3-HD-Charon',
-    labelAr: 'Google Chirp 3 HD — شارون (رجالي طبيعي جداً)',
-    tier: 'cloud_hd',
+    id: 'ar-KW-FahedNeural',
+    labelAr: 'فهد — كويتي واضح (رجالي — الافتراضي)',
+    tier: 'ms_neural',
     gender: 'male',
-    hintAr: 'أقرب لصوت إنسان حقيقي في السرد والقصص',
+    hintAr: 'إيقاع متوازن ونطق عربي فصيح وواضح — يعمل مجاناً بلا مفتاح',
   },
   {
-    id: 'ar-XA-Chirp3-HD-Fenrir',
-    labelAr: 'Google Chirp 3 HD — فنرير (رجالي عميق)',
-    tier: 'cloud_hd',
+    id: 'ar-SA-HamedNeural',
+    labelAr: 'حامد — سعودي فصيح فخم (رجالي)',
+    tier: 'ms_neural',
     gender: 'male',
-    hintAr: 'نبرة رخيمة وواضحة للشرح والتدبّر',
+    hintAr: 'نبرة وقورة وواضحة جداً للشرح القرآني والقصص — مجاني بلا مفتاح',
   },
   {
-    id: 'ar-XA-Chirp3-HD-Orus',
-    labelAr: 'Google Chirp 3 HD — أوروس (رجالي هادئ)',
-    tier: 'cloud_hd',
+    id: 'ar-AE-HamdanNeural',
+    labelAr: 'حمدان — خليجي هادئ (رجالي)',
+    tier: 'ms_neural',
     gender: 'male',
-    hintAr: 'إلقاء هادئ ومتزن بعد التلاوة',
+    hintAr: 'هادئ ودافئ للاستماع الطويل أثناء القيادة والعمل — مجاني بلا مفتاح',
   },
   {
-    id: 'ar-XA-Chirp3-HD-Aoede',
-    labelAr: 'Google Chirp 3 HD — أويدي (نسائي طبيعي)',
-    tier: 'cloud_hd',
+    id: 'ar-EG-ShakirNeural',
+    labelAr: 'شاكر — إذاعي فصيح (رجالي)',
+    tier: 'ms_neural',
+    gender: 'male',
+    hintAr: 'أسلوب إذاعي وثائقي مميز في سرد القصص — مجاني بلا مفتاح',
+  },
+  {
+    id: 'ar-SA-ZariyahNeural',
+    labelAr: 'زارية — سعودي فصيح (نسائي)',
+    tier: 'ms_neural',
     gender: 'female',
-    hintAr: 'صوت نسائي واضح وطبيعي',
-  },
-  {
-    id: 'ar-XA-Wavenet-B',
-    labelAr: 'Google WaveNet B (رجالي فصيح)',
-    tier: 'cloud_wavenet',
-    gender: 'male',
-    hintAr: 'مجاني حتى مليون حرف/شهر في Google Cloud',
-  },
-  {
-    id: 'ar-XA-Wavenet-C',
-    labelAr: 'Google WaveNet C (رجالي هادئ)',
-    tier: 'cloud_wavenet',
-    gender: 'male',
-    hintAr: 'نطق عربي فصيح مستقر',
-  },
-  {
-    id: 'ar-XA-Wavenet-A',
-    labelAr: 'Google WaveNet A (نسائي فصيح)',
-    tier: 'cloud_wavenet',
-    gender: 'female',
-    hintAr: 'واضح وسلس',
-  },
-  {
-    id: 'ar-XA-Wavenet-D',
-    labelAr: 'Google WaveNet D (نسائي واضح)',
-    tier: 'cloud_wavenet',
-    gender: 'female',
-    hintAr: 'مناسب للتعليم والمراجعة',
+    hintAr: 'صوت نسائي فصيح وواضح جداً — مجاني بلا مفتاح',
   },
   {
     id: 'google-free',
-    labelAr: 'صوت Google المجاني (يعمل فوراً بلا مفتاح)',
+    labelAr: 'صوت قوقل العربي المجاني (Google TTS)',
     tier: 'free',
     gender: 'female',
     hintAr: 'يعمل مباشرة مجاناً مع الحفظ المحلي على الجهاز',
   },
+  {
+    id: 'ar-XA-Chirp3-HD-Charon',
+    labelAr: 'Google Chirp 3 HD — شارون (يتطلب مفتاح Cloud)',
+    tier: 'cloud_hd',
+    gender: 'male',
+    hintAr: 'صوت Google Cloud الطبيعي — يتطلب مفتاح Google Cloud TTS',
+  },
+  {
+    id: 'ar-XA-Wavenet-B',
+    labelAr: 'Google WaveNet B — رجالي (يتطلب مفتاح Cloud)',
+    tier: 'cloud_wavenet',
+    gender: 'male',
+    hintAr: 'مجاني حتى مليون حرف/شهر بمفتاح Google Cloud TTS',
+  },
 ] as const;
 
-const LS_VOICE_KEY = 'yusr_google_tts_voice_v1';
+const LS_VOICE_KEY = 'yusr_tts_voice_v2';
 const LS_CLOUD_KEY = 'yusr_google_tts_api_key_v1';
 
 export function getSavedGoogleTtsVoice(): string {
-  if (typeof window === 'undefined') return 'ar-XA-Chirp3-HD-Charon';
+  if (typeof window === 'undefined') return DEFAULT_NARRATOR_VOICE_ID;
   try {
     const raw = window.localStorage.getItem(LS_VOICE_KEY);
     if (raw && GOOGLE_TTS_VOICES.some((v) => v.id === raw)) return raw;
   } catch {
     // ignore
   }
-  return 'ar-XA-Chirp3-HD-Charon';
+  return DEFAULT_NARRATOR_VOICE_ID;
 }
 
 export function saveGoogleTtsVoice(voiceId: string): void {
@@ -174,7 +170,7 @@ export async function probeDiskTafsirTtsManifest(forceRefresh = false): Promise<
 
   diskManifestPromise = (async () => {
     try {
-      const res = await fetch('/audio/tafsir-google-tts/manifest.json', { cache: 'no-cache' });
+      const res = await fetch('/audio/tafsir-fahed-kw/manifest.json', { cache: 'no-cache' });
       if (!res.ok) {
         diskManifestSet = new Set();
         return diskManifestSet;
@@ -191,7 +187,7 @@ export async function probeDiskTafsirTtsManifest(forceRefresh = false): Promise<
 }
 
 export function getDiskTafsirMp3Url(surah: number, ayah: number): string {
-  return `/audio/tafsir-google-tts/${String(surah).padStart(3, '0')}/${String(ayah).padStart(3, '0')}.mp3`;
+  return `/audio/tafsir-fahed-kw/${String(surah).padStart(3, '0')}/${String(ayah).padStart(3, '0')}.mp3`;
 }
 
 export function supportsArabicTts(): boolean {
@@ -200,7 +196,8 @@ export function supportsArabicTts(): boolean {
 
 export function buildGoogleTtsUrl(chunk: string, lang = 'ar', voiceId?: string): string {
   const v = voiceId || getSavedGoogleTtsVoice();
-  return `/api/tts?lang=${encodeURIComponent(lang)}&voice=${encodeURIComponent(v)}&q=${encodeURIComponent(chunk.slice(0, 195))}`;
+  const maxChars = v.endsWith('Neural') ? 520 : 195;
+  return `/api/tts?lang=${encodeURIComponent(lang)}&voice=${encodeURIComponent(v)}&q=${encodeURIComponent(chunk.slice(0, maxChars))}`;
 }
 
 export function splitArabicIntoSpeechChunks(text: string, maxChunkLen = 170): string[] {
@@ -430,7 +427,12 @@ class GoogleArabicTafsirNarrator {
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('audio')) return null;
       const hdrProvider = res.headers.get('x-tts-provider') || '';
-      const provider: TtsProviderUsed = hdrProvider === 'google-cloud-tts' ? 'google-cloud-tts' : 'google-tts';
+      const provider: TtsProviderUsed =
+        hdrProvider === 'ms-neural-tts'
+          ? 'ms-neural-tts'
+          : hdrProvider === 'google-cloud-tts'
+            ? 'google-cloud-tts'
+            : 'google-tts';
 
       // Save permanently into browser Cache Storage before reading body
       if (typeof caches !== 'undefined') {
@@ -539,11 +541,12 @@ class GoogleArabicTafsirNarrator {
           onProgress?.({ ...progress });
           continue;
         }
-        const chunks = splitArabicIntoSpeechChunks(script.text, 170);
+        const activeVoice = getSavedGoogleTtsVoice();
+        const chunks = splitArabicIntoSpeechChunks(script.text, activeVoice.endsWith('Neural') ? 440 : 170);
         let ayahOk = chunks.length > 0;
         for (const chunk of chunks) {
           if (signal?.aborted) break;
-          const hit = await this.fetchAndCacheGoogleTtsChunk(chunk);
+          const hit = await this.fetchAndCacheGoogleTtsChunk(chunk, activeVoice);
           if (hit) {
             progress.cachedClips += 1;
           } else {
@@ -577,12 +580,11 @@ class GoogleArabicTafsirNarrator {
     const rate = Math.max(0.75, Math.min(1.5, options?.rate ?? 1));
 
     const selectedVoice = getSavedGoogleTtsVoice();
-    const hasCustomCloudKey = Boolean(getSavedGoogleCloudTtsKey());
-    const useDiskFreePack = !hasCustomCloudKey || selectedVoice === 'google-free';
+    const useDiskFahedPack = selectedVoice === DEFAULT_NARRATOR_VOICE_ID;
 
-    // Tier 0: Local pre-downloaded Google TTS MP3 on disk (instant & 100% offline!)
+    // Tier 0: Local pre-downloaded Fahed (ar-KW-FahedNeural) MP3 on disk (instant & 100% offline!)
     if (
-      useDiskFreePack &&
+      useDiskFahedPack &&
       typeof window !== 'undefined' &&
       typeof Audio !== 'undefined' &&
       options?.surah &&
@@ -601,7 +603,8 @@ class GoogleArabicTafsirNarrator {
       }
     }
 
-    const chunks = splitArabicIntoSpeechChunks(text, 170);
+    const chunkLimit = selectedVoice.endsWith('Neural') ? 440 : 170;
+    const chunks = splitArabicIntoSpeechChunks(text, chunkLimit);
     if (chunks.length === 0) return true;
 
     const readableFallbackWait = (sample: string): Promise<boolean> => {

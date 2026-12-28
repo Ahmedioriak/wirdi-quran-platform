@@ -101,6 +101,7 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
     () => GOOGLE_TTS_VOICES.find((v) => v.id === selectedVoice) ?? GOOGLE_TTS_VOICES[0],
     [selectedVoice],
   );
+  const needsCloudKey = activeVoiceObj.tier === 'cloud_hd' || activeVoiceObj.tier === 'cloud_wavenet';
 
   const refreshCacheStats = async () => {
     setCacheStats(await getOfflineTafsirCacheStats());
@@ -279,14 +280,14 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
           <div className="min-w-0">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-medium text-accent">
               <Sparkles className="size-3.5" />
-              صوت Google TTS • القرآن كاملاً (6,236 آية)
+              صوت فهد — كويتي واضح • القرآن كاملاً (6,236 آية)
             </span>
             <h2 className="font-kufi mt-2.5 text-2xl leading-snug font-semibold sm:text-3xl">
               الاستماع مع الشرح الصوتي والقصص
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-on-ground-2">
-              يقرأ القارئ الآية أو المقطع ثم يتوقف تلقائياً لينطق صوت Google TTS التفسير الميسّر وسبب النزول الموثّق، ثم
-              يكمل التلاوة وحده.
+              يقرأ القارئ الآية أو المقطع ثم يتوقف تلقائياً لينطق {activeVoiceObj.labelAr.split('(')[0].trim()} التفسير
+              الميسّر وسبب النزول الموثّق، ثم يكمل التلاوة وحده.
             </p>
           </div>
           <span
@@ -391,6 +392,19 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
                     <p className="mt-0.5 text-xs leading-relaxed text-ink-2">{v.styleAr}</p>
                     <p className="mt-0.5 text-[11px] text-primary-ink">{v.license}</p>
                   </div>
+                  {GOOGLE_TTS_VOICES.some((opt) => opt.id === v.voiceCode) ? (
+                    <Button
+                      size="sm"
+                      variant={selectedVoice === v.voiceCode ? 'primary' : 'outline'}
+                      onClick={() => {
+                        setSelectedVoice(v.voiceCode);
+                        saveGoogleTtsVoice(v.voiceCode);
+                        toast(`تم اعتماد ${v.nameAr} كصوت للشرح في المشروع.`);
+                      }}
+                    >
+                      {selectedVoice === v.voiceCode ? 'معتمد ✓' : 'اعتماد'}
+                    </Button>
+                  ) : null}
                 </li>
               );
             })}
@@ -411,14 +425,20 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
             }}
           />
           <div className="space-y-4 p-4">
-            {/* Google TTS Voice Selector */}
+            {/* Voice Selector (Default: فهد — كويتي واضح ar-KW-FahedNeural) */}
             <div>
               <div className="mb-1.5 flex items-baseline justify-between gap-2">
                 <label htmlFor="google-tts-voice-select" className="text-sm font-medium">
-                  صوت Google TTS
+                  صوت الشرح الصوتي
                 </label>
                 <span className="text-[11px] font-medium text-primary-ink">
-                  {cloudVoicesActive ? 'Google Cloud مفعّل ✓' : 'يعمل بصوت Google المجاني'}
+                  {activeVoiceObj.tier === 'ms_neural'
+                    ? 'Neural جاهز مجاناً ✓'
+                    : needsCloudKey
+                      ? cloudVoicesActive
+                        ? 'Google Cloud مفعّل ✓'
+                        : 'يتطلب مفتاح Cloud'
+                      : 'جاهز مجاناً ✓'}
                 </span>
               </div>
               <select
@@ -429,11 +449,11 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
                   setSelectedVoice(next);
                   saveGoogleTtsVoice(next);
                   const opt = GOOGLE_TTS_VOICES.find((v) => v.id === next);
-                  if (opt && opt.tier !== 'free' && !cloudVoicesActive) {
+                  if (opt && (opt.tier === 'cloud_hd' || opt.tier === 'cloud_wavenet') && !cloudVoicesActive) {
                     setShowKeyBox(true);
-                    toast('تم حفظ اختيار الصوت — أضف مفتاح Google Cloud TTS لتفعيل أصوات Chirp 3 HD / WaveNet.');
+                    toast('تم حفظ اختيار الصوت — أضف مفتاح Google Cloud TTS لتفعيل هذا الصوت.');
                   } else {
-                    toast(`تم اختيار ${opt?.labelAr || 'صوت Google TTS'}.`);
+                    toast(`تم اعتماد ${opt?.labelAr || 'صوت الشرح'}.`);
                   }
                 }}
                 className="field w-full"
@@ -446,7 +466,7 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
               </select>
               <p className="mt-1.5 text-xs leading-relaxed text-ink-2">
                 {activeVoiceObj.hintAr}
-                {activeVoiceObj.tier !== 'free' && !cloudVoicesActive ? (
+                {needsCloudKey && !cloudVoicesActive ? (
                   <>
                     {' '}
                     —{' '}
@@ -461,7 +481,7 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
                 ) : null}
               </p>
 
-              {showKeyBox || (!cloudVoicesActive && activeVoiceObj.tier !== 'free') ? (
+              {showKeyBox || (needsCloudKey && !cloudVoicesActive) ? (
                 <div className="mt-3 space-y-2 rounded-2xl bg-canvas p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
