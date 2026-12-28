@@ -665,6 +665,10 @@ export function App() {
                     setMainTab('more');
                     setMoreTab('full_khatma');
                   }}
+                  onOpenHifzEcho={() => {
+                    setMainTab('more');
+                    setMoreTab('hifz_echo');
+                  }}
                   onResumeFromMemory={handleResumeFromMemory}
                   onRestartFromBeginning={handleRestartFromBeginning}
                   onOpenDrivingMode={() => setDrivingModeOpen(true)}

@@ -17,7 +17,12 @@ import {
 } from '../src/data/quranMeta';
 import { verifyMushafPageData, wasComparedWithReference } from '../src/services/mushafVerifier';
 import { countAr, DAYS, formatDuration, plain, surahName } from '../src/lib/format';
-import { audioEngine, formatCompletedRoundsAr, formatWirdLoopStatusAr } from '../src/services/audioEngine';
+import {
+  audioEngine,
+  computeHifzRepeatDurationMs,
+  formatCompletedRoundsAr,
+  formatWirdLoopStatusAr,
+} from '../src/services/audioEngine';
 import { buildSpokenExplanationScript, getAuthenticStoryForAyah } from '../src/data/asbabAlNuzul';
 import { buildGoogleTtsUrl, splitArabicIntoSpeechChunks } from '../src/services/tafsirNarrator';
 import {
@@ -953,5 +958,20 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     snap = audioEngine.getSnapshot();
     expect(snap.tafsirPriorityMode).toBe('without_tafsir');
     expect(snap.tafsirNarrationEnabled).toBe(false);
+  });
+
+  it('computes exact Hifz Echo user repeat duration matching the Sheikh recitation length (3s -> 3s, 10s -> 10s)', () => {
+    // 3 seconds Sheikh recitation -> exact 3 seconds for user
+    expect(computeHifzRepeatDurationMs(3000, 1, 1)).toBe(3000);
+    // 10 seconds Sheikh recitation -> exact 10 seconds for user
+    expect(computeHifzRepeatDurationMs(10000, 1, 1)).toBe(10000);
+    // Longer 22.5s ayah -> exact 22.5s for user
+    expect(computeHifzRepeatDurationMs(22500, 1, 1)).toBe(22500);
+    // Slower playback rate (0.75x) proportionally scales the repeat pause
+    expect(computeHifzRepeatDurationMs(3000, 0.75, 1)).toBe(4000);
+    // +25% breathing room option
+    expect(computeHifzRepeatDurationMs(10000, 1, 1.25)).toBe(12500);
+    // Minimum 1s floor for ultra-short clips
+    expect(computeHifzRepeatDurationMs(400, 1, 1)).toBe(1000);
   });
 });

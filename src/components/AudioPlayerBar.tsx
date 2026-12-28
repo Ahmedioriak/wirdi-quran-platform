@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   MessageSquareText,
+  Mic,
   Moon,
   Pause,
   Play,
@@ -164,6 +165,48 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           </p>
         ) : null}
 
+        {snapshot.hifzEchoActive && snapshot.hifzEchoPhase === 'user_repeat' ? (
+          <div className="border-b border-white/12 bg-accent px-3.5 py-2 text-on-accent">
+            <div className="flex items-center justify-between gap-2">
+              <span className="tabular inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
+                <Mic className="size-3.5 shrink-0 animate-pulse" />
+                <span className="truncate">
+                  دورك الآن — ردّد الآية {snapshot.ayahNumber} •{' '}
+                  {(snapshot.hifzEchoRemainingMs / 1000).toFixed(1)} ث / {(snapshot.hifzEchoTotalMs / 1000).toFixed(1)} ث
+                </span>
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void audioEngine.replayCurrentHifzAyah()}
+                  className="rounded-full bg-black/15 px-2 py-0.5 text-[11px] font-semibold hover:bg-black/25"
+                >
+                  أعد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => audioEngine.skipCurrentHifzWait()}
+                  className="rounded-full bg-black/15 px-2.5 py-0.5 text-[11px] font-semibold hover:bg-black/25"
+                >
+                  تخطي
+                </button>
+              </div>
+            </div>
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-black/20" dir="ltr">
+              <div
+                className="h-full rounded-full bg-on-accent transition-[width] duration-100 ease-linear"
+                style={{
+                  width: `${
+                    snapshot.hifzEchoTotalMs > 0
+                      ? Math.max(0, Math.min(100, (snapshot.hifzEchoRemainingMs / snapshot.hifzEchoTotalMs) * 100))
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+
         {snapshot.isNarratingTafsir && snapshot.activeTafsirNarration ? (
           <div className="border-b border-white/12 bg-primary px-3.5 py-2 text-on-primary">
             <div className="flex items-center justify-between gap-2">
@@ -232,6 +275,11 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                     ? snapshot.reciter.nameAr
                     : `الآية ${snapshot.ayahNumber}، ${snapshot.reciter.nameAr}`}
                 </span>
+                {snapshot.hifzEchoActive ? (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-accent/25 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                    ترديد
+                  </span>
+                ) : null}
                 {snapshot.isKhatmaMode ? (
                   <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white/12 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
                     الختمة
