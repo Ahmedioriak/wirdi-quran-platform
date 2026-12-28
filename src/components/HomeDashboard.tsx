@@ -387,14 +387,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   {schedule.todayDueReviews.length > 0 ? (
                     <>
                       <span className="mx-1.5 opacity-60">•</span>
-                      <span className="whitespace-nowrap">
-                        {total} محطات ({schedule.dayOneRepeats} جديد + {total - schedule.dayOneRepeats} مراجعة)
+                      <span className="font-medium text-on-ground">
+                        {total} {total <= 10 ? 'محطات' : 'محطة'} ({schedule.dayOneRepeats} جديد +{' '}
+                        {total - schedule.dayOneRepeats} مراجعة)
                       </span>
                     </>
                   ) : schedule.dayOneRepeats >= 3 ? (
                     <>
                       <span className="mx-1.5 opacity-60">•</span>
-                      <span className="whitespace-nowrap">{schedule.dayOneRepeats} مرات يومياً</span>
+                      <span>{schedule.dayOneRepeats} مرات يومياً</span>
                     </>
                   ) : null}
                 </p>

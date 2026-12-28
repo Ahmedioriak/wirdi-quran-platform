@@ -194,7 +194,13 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({
                       </div>
                       <div className="w-20 shrink-0 text-end">
                         <div className="tabular text-xs font-medium">{formatDuration(row.estimatedMin)}</div>
-                        <div className="tabular text-[10px] text-ink-2">{row.totalListens} جولات</div>
+                        <div className="tabular text-[10px] text-ink-2">
+                          {row.totalListens === 2
+                            ? 'جولتان'
+                            : row.totalListens <= 10
+                              ? `${row.totalListens} جولات`
+                              : `${row.totalListens} جولة`}
+                        </div>
                         <div className="mt-1 flex h-1.5 justify-start overflow-hidden rounded-full bg-sunken" aria-hidden="true">
                           <span
                             className={cx('rounded-full', row.isToday ? 'bg-accent' : 'bg-primary')}
