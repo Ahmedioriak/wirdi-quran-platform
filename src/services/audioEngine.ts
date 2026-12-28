@@ -1054,6 +1054,9 @@ class SmartQuranAudioEngine {
     await this.runTafsirNarration(surahNumber, ayahNumber, ayahNumber, async () => {
       if (wasPlaying && this.audio?.src) {
         await this.audio.play().catch(() => {});
+      } else {
+        this.state = { ...this.state, isPlaying: false, status: 'paused' };
+        this.emit();
       }
     });
     return true;

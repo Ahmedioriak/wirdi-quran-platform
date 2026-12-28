@@ -123,6 +123,9 @@ class ArabicTafsirNarrator {
   /**
    * Speaks Arabic explanation text chunk-by-chunk and resolves `true` when finished normally,
    * or `false` if interrupted/cancelled by `stop()`.
+   * If the device has no Arabic TTS voice or SpeechSynthesis errors immediately,
+   * gracefully holds the live explanation card on screen for a natural readable duration
+   * so the user can read it or tap "تخطي الشرح".
    */
   public async speak(text: string, options?: { rate?: number }): Promise<boolean> {
     this.stop();
@@ -131,24 +134,37 @@ class ArabicTafsirNarrator {
     if (chunks.length === 0) return true;
 
     const rate = Math.max(0.75, Math.min(1.5, options?.rate ?? 1));
-
-    if (!supportsArabicTts()) {
-      // Graceful timed text fallback on environments without SpeechSynthesis
-      const waitMs = Math.min(8000, Math.max(2500, Math.round((text.length * 45) / rate)));
+    const readableFallbackWait = (sample: string): Promise<boolean> => {
+      const waitMs = Math.min(9000, Math.max(3800, Math.round((sample.length * 42) / rate)));
       return new Promise((resolve) => {
         this.activeTimer = setTimeout(() => {
           this.activeTimer = null;
           resolve(runId === this.activeRunId);
         }, waitMs);
       });
+    };
+
+    if (!supportsArabicTts()) {
+      return readableFallbackWait(text);
     }
 
     const voice = pickBestArabicVoice();
+    // If browser loaded voices and none are Arabic, keep the explanation readable instead of failing silently
+    const availableVoices = window.speechSynthesis.getVoices();
+    if (availableVoices.length > 0 && !voice) {
+      return readableFallbackWait(text);
+    }
 
     for (const chunk of chunks) {
       if (runId !== this.activeRunId) return false;
+      const startedAt = Date.now();
       const finishedChunk = await this.speakSingleChunk(chunk, voice, rate, runId);
-      if (!finishedChunk || runId !== this.activeRunId) return false;
+      if (runId !== this.activeRunId) return false;
+      // If speechSynthesis immediately errored/dropped (< 350ms), fall back to readable timed display
+      if (!finishedChunk && Date.now() - startedAt < 450) {
+        return readableFallbackWait(text);
+      }
+      if (!finishedChunk) return false;
     }
     return runId === this.activeRunId;
   }
