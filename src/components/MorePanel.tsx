@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react';
 import {
   BellRing,
+  BookMarked,
   Car,
   ChevronLeft,
   ClipboardCheck,
@@ -15,10 +16,14 @@ import {
 } from 'lucide-react';
 import type { AudioEngineSnapshot } from '../services/audioEngine';
 import type { AuthSnapshot } from '../services/authService';
+import type { FullKhatmaState } from '../services/khatmaService';
+import { getKhatmaProgressPercent } from '../services/khatmaService';
 import type { ReminderConfig } from '../services/reminderService';
+import { surahName } from '../lib/format';
 import { AboutPanel } from './AboutPanel';
 import { AccountPanel } from './AccountPanel';
 import { BackupPanel } from './BackupPanel';
+import { FullKhatmaPanel } from './FullKhatmaPanel';
 import { OfflinePanel } from './OfflinePanel';
 import { ProgressLedgerPanel } from './ProgressLedgerPanel';
 import { RecitersPanel } from './RecitersPanel';
@@ -31,6 +36,7 @@ const VerifierPanel = React.lazy(() => import('./VerifierPanel').then((m) => ({ 
 
 export type MorePageId =
   | 'account'
+  | 'full_khatma'
   | 'tafsir_audio'
   | 'ledger'
   | 'reciters'
@@ -49,6 +55,7 @@ export const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
 
 export const MORE_TITLES: Record<MorePageId, string> = {
   account: 'الحساب والمزامنة السحابية',
+  full_khatma: 'الختمة الكاملة',
   tafsir_audio: 'الشرح الصوتي والتدبّر',
   ledger: 'سجل الإنجاز وضبط التقدم',
   reciters: 'القرّاء',
@@ -66,6 +73,7 @@ interface MorePanelProps {
   onChangeTheme: (theme: ThemeMode) => void;
   onOpenDrivingMode: () => void;
   audioSnap: AudioEngineSnapshot;
+  khatma: FullKhatmaState;
   authSnap: AuthSnapshot;
   onCloudRestored: () => void;
   refreshSignal: number;
@@ -83,6 +91,7 @@ export const MorePanel: React.FC<MorePanelProps> = ({
   onChangeTheme,
   onOpenDrivingMode,
   audioSnap,
+  khatma,
   authSnap,
   onCloudRestored,
   refreshSignal,
@@ -98,6 +107,9 @@ export const MorePanel: React.FC<MorePanelProps> = ({
     return (
       <div>
         {page === 'account' ? <AccountPanel authSnap={authSnap} onCloudRestored={onCloudRestored} /> : null}
+        {page === 'full_khatma' ? (
+          <FullKhatmaPanel audioSnap={audioSnap} khatma={khatma} onOpenMushafPage={onOpenMushafPage} />
+        ) : null}
         {page === 'tafsir_audio' ? (
           <TafsirAudioPanel audioSnap={audioSnap} onOpenMushafPage={onOpenMushafPage} />
         ) : null}
@@ -159,8 +171,14 @@ export const MorePanel: React.FC<MorePanelProps> = ({
           )}
         </ul>
       </Section>
-      <Section title="الشرح الصوتي والتدبّر">
+      <Section title="الختمة الكاملة والشرح الصوتي">
         <ul className="card divide-y divide-line overflow-hidden">
+          {row(
+            `الختمة الكاملة رقم ${khatma.khatmaNumber}`,
+            `وقفت عند سورة ${surahName(khatma.surahNumber)} — الآية ${khatma.ayahNumber} (ص ${khatma.pageNumber}) • ${getKhatmaProgressPercent(khatma.surahNumber, khatma.ayahNumber)}%`,
+            <BookMarked className="size-5" />,
+            () => onNavigate('full_khatma'),
+          )}
           {row(
             'قسم الشرح الصوتي والقصص',
             audioSnap.tafsirNarrationEnabled

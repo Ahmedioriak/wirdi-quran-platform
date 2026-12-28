@@ -33,6 +33,7 @@ import { saveMemoryPatch } from './memoryService';
 import { recordRealAudioListening } from './spacedRepetition';
 import { getSpokenTafsirForRange, prefetchSurahTafsirMuyassar } from './tafsirService';
 import { tafsirNarrator } from './tafsirNarrator';
+import { getNextAyah, getPrevAyah, khatmaService } from './khatmaService';
 
 export type PlaybackMode = 'surah' | 'ayah' | 'page' | 'range' | 'continuous';
 export type ConnectionStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'reconnecting' | 'offline' | 'error';
@@ -132,6 +133,8 @@ export interface AudioEngineSnapshot {
   activeWirdHalfHizb: { startHalfHizb: number; spanHalfHizbs: DailyHalfHizbSpan } | null;
   /** Number of full passes completed on the current segment in this session */
   completedSegmentRounds: number;
+  /** True when playing in Full-Quran Khatma mode (1:1 -> 114:6 with auto-saved exact ayah) */
+  isKhatmaMode: boolean;
   /** Spoken Arabic Tafsir & Asbab Al-Nuzul narration mode (auto-pauses reciter after each ayah/chunk) */
   tafsirNarrationEnabled: boolean;
   tafsirNarrationFrequency: TafsirNarrationFrequency;
@@ -205,6 +208,7 @@ class SmartQuranAudioEngine {
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
+      isKhatmaMode: false,
       tafsirNarrationEnabled: false,
       tafsirNarrationFrequency: 'every_ayah',
       tafsirNarrationRate: 1,
@@ -278,10 +282,10 @@ class SmartQuranAudioEngine {
         this.pause();
       });
       navigator.mediaSession.setActionHandler('nexttrack', () => {
-        void this.nextStep();
+        void this.nextAyah();
       });
       navigator.mediaSession.setActionHandler('previoustrack', () => {
-        void this.prevStep();
+        void this.prevAyah();
       });
       navigator.mediaSession.setActionHandler('seekbackward', (details) => {
         this.seekBy(-(details.seekOffset ?? 10));
@@ -597,9 +601,10 @@ class SmartQuranAudioEngine {
   /** Play full Surah (uses local 114-surah library for Mishary when installed, else QDC / MP3Quran) */
   public async playSurah(
     surahNumber: number,
-    options?: { startAyah?: number; startTimeSec?: number; mode?: 'surah' | 'continuous' },
+    options?: { startAyah?: number; startTimeSec?: number; mode?: 'surah' | 'continuous'; isKhatma?: boolean },
   ) {
     const mode = options?.mode ?? 'surah';
+    const isKhatma = Boolean(options?.isKhatma);
     const surah = getSurahInfo(surahNumber);
     const startAyah = options?.startAyah ?? 1;
     const page = getPageForAyah(surah.number, startAyah);
@@ -657,9 +662,13 @@ class SmartQuranAudioEngine {
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
+      isKhatmaMode: isKhatma,
       isNarratingTafsir: false,
       activeTafsirNarration: null,
     };
+    if (isKhatma) {
+      khatmaService.savePosition(surah.number, startAyah, { reciterId: this.state.reciter.id });
+    }
     this.cancelActiveNarration();
     if (this.state.tafsirNarrationEnabled) {
       void prefetchSurahTafsirMuyassar(surah.number);
@@ -732,12 +741,82 @@ class SmartQuranAudioEngine {
     await this.playCurrentQueueItem();
   }
 
+  /** Play Full-Quran Khatma continuously from the saved (or chosen) exact Surah + Ayah */
+  public async playKhatma(surahNumber?: number, ayahNumber?: number) {
+    const saved = khatmaService.getState();
+    const targetSurah = surahNumber ?? saved.surahNumber;
+    const targetAyah = ayahNumber ?? saved.ayahNumber;
+    const surahInfo = getSurahInfo(targetSurah);
+    const safeAyah = Math.max(1, Math.min(surahInfo.ayahCount, Math.trunc(targetAyah || 1)));
+
+    khatmaService.savePosition(surahInfo.number, safeAyah, { reciterId: this.state.reciter.id });
+
+    // If reciter has local disk library (Mishary 114/114) or QDC surah timestamps, play gapless full Surah starting at exact ayah
+    await probeLocalAlafasyManifest();
+    const hasLocalSurah = isSurahInDiskLibrary(this.state.reciter.id, surahInfo.number);
+    if (hasLocalSurah || this.state.reciter.qdcRecitationId !== null) {
+      await this.playSurah(surahInfo.number, {
+        startAyah: safeAyah,
+        mode: 'continuous',
+        isKhatma: true,
+      });
+      return;
+    }
+
+    // For EveryAyah-only reciters (e.g. Muaiqly, Dosari): build verse-by-verse queue for the rest of the surah
+    // so every single ayah tracks & saves cleanly and auto-advances to surah + 1!
+    const items: AyahQueueItem[] = [];
+    for (let a = safeAyah; a <= surahInfo.ayahCount; a++) {
+      items.push({
+        surah: surahInfo.number,
+        ayah: a,
+        verseKey: `${surahInfo.number}:${a}`,
+        page: getPageForAyah(surahInfo.number, a),
+      });
+    }
+    this.cancelActiveNarration();
+    this.localSegmentQueue = [];
+    this.localSegmentIndex = 0;
+    this.activeSegmentEndSec = null;
+    this.timestamps = [];
+    this.queue = items;
+    this.queueIndex = 0;
+
+    const first = items[0];
+    this.state = {
+      ...this.state,
+      playbackMode: 'continuous',
+      isKhatmaMode: true,
+      rangeStartPage: first.page,
+      rangeEndPage: surahInfo.endPage,
+      surahNumber: first.surah,
+      ayahNumber: first.ayah,
+      pageNumber: first.page,
+      activeVerseKey: first.verseKey,
+      activeWordPosition: null,
+      currentRepeatIteration: 1,
+      queueIndex: 0,
+      queueLength: items.length,
+      hasVerifiedSurahTimestamps: false,
+      activeWirdLabelAr: null,
+      activeListeningContext: null,
+      activeWirdHalfHizb: null,
+      completedSegmentRounds: 0,
+    };
+    if (this.state.tafsirNarrationEnabled) {
+      void prefetchSurahTafsirMuyassar(surahInfo.number);
+    }
+    this.emit();
+    await this.playCurrentQueueItem();
+  }
+
   /** Play an exact Ayah */
   public async playAyah(surahNumber: number, ayahNumber: number) {
     const page = getPageForAyah(surahNumber, ayahNumber);
     this.cancelActiveNarration();
     this.state = {
       ...this.state,
+      isKhatmaMode: false,
       activeWirdLabelAr: null,
       activeListeningContext: null,
       activeWirdHalfHizb: null,
@@ -759,6 +838,7 @@ class SmartQuranAudioEngine {
     this.cancelActiveNarration();
     this.state = {
       ...this.state,
+      isKhatmaMode: false,
       activeWirdLabelAr: null,
       activeListeningContext: null,
       activeWirdHalfHizb: null,
@@ -800,6 +880,7 @@ class SmartQuranAudioEngine {
 
     this.state = {
       ...this.state,
+      isKhatmaMode: false,
       repeatCount: nextRepeatCount,
       activeWirdLabelAr: options?.labelAr ?? meta.shortCodeAr,
       activeListeningContext: options?.listeningContext ?? null,
@@ -824,6 +905,7 @@ class SmartQuranAudioEngine {
     this.cancelActiveNarration();
     this.state = {
       ...this.state,
+      isKhatmaMode: false,
       activeWirdLabelAr: null,
       activeListeningContext: null,
       activeWirdHalfHizb: null,
@@ -854,6 +936,9 @@ class SmartQuranAudioEngine {
       queueLength: this.queue.length,
     };
     this.emit();
+    if (this.state.isKhatmaMode) {
+      khatmaService.savePosition(item.surah, item.ayah, { reciterId: this.state.reciter.id });
+    }
     const url = getAyahAudioUrl(this.state.reciter, item.surah, item.ayah);
     await this.loadAndPlaySource(url, 0);
     this.updateMediaSession();
@@ -886,7 +971,9 @@ class SmartQuranAudioEngine {
 
     if (!wasPlaying && this.state.status === 'idle') return;
 
-    if (playbackMode === 'surah' || playbackMode === 'continuous') {
+    if (this.state.isKhatmaMode) {
+      await this.playKhatma(surahNumber, ayahNumber);
+    } else if (playbackMode === 'surah' || playbackMode === 'continuous') {
       await this.playSurah(surahNumber, { startAyah: ayahNumber, mode: playbackMode });
     } else if (playbackMode === 'ayah') {
       await this.playAyah(surahNumber, ayahNumber);
@@ -918,9 +1005,11 @@ class SmartQuranAudioEngine {
     this.enableIosPlaybackSession();
 
     if (!this.audio.src) {
-      const { playbackMode, surahNumber, ayahNumber, pageNumber, currentTimeSec, rangeStartPage, rangeEndPage } =
+      const { isKhatmaMode, playbackMode, surahNumber, ayahNumber, pageNumber, currentTimeSec, rangeStartPage, rangeEndPage } =
         this.state;
-      if (playbackMode === 'surah' || playbackMode === 'continuous') {
+      if (isKhatmaMode) {
+        await this.playKhatma(surahNumber, ayahNumber);
+      } else if (playbackMode === 'surah' || playbackMode === 'continuous') {
         await this.playSurah(surahNumber, { startAyah: ayahNumber, startTimeSec: currentTimeSec, mode: playbackMode });
       } else if (playbackMode === 'ayah') {
         await this.playAyah(surahNumber, ayahNumber);
@@ -949,6 +1038,11 @@ class SmartQuranAudioEngine {
     this.cancelActiveNarration(false);
     this.audio?.pause();
     this.state = { ...this.state, isPlaying: false, status: 'paused' };
+    if (this.state.isKhatmaMode) {
+      khatmaService.savePosition(this.state.surahNumber, this.state.ayahNumber, {
+        reciterId: this.state.reciter.id,
+      });
+    }
     this.emit();
     this.persistState(true);
   }
@@ -1155,6 +1249,123 @@ class SmartQuranAudioEngine {
     await resumeAfter();
   }
 
+  /**
+   * Step exactly one Ayah forward or backward across the Quran (including Surah boundaries like 1:7 <-> 2:1).
+   * Seeks instantaneously when timestamps for the current Surah are already loaded; otherwise loads seamlessly.
+   */
+  public async stepAyah(direction: 1 | -1): Promise<{ surah: number; ayah: number; page: number }> {
+    this.cancelActiveNarration();
+    const { surahNumber, ayahNumber, isKhatmaMode, playbackMode } = this.state;
+    const target = direction === 1 ? getNextAyah(surahNumber, ayahNumber) : getPrevAyah(surahNumber, ayahNumber);
+    const wrappedKhatma = direction === 1 && 'wrappedKhatma' in target && target.wrappedKhatma;
+    const targetKey = `${target.surah}:${target.ayah}`;
+
+    if (isKhatmaMode) {
+      khatmaService.savePosition(target.surah, target.ayah, {
+        reciterId: this.state.reciter.id,
+        completedKhatmaNow: wrappedKhatma,
+      });
+    }
+
+    // 1) Instant seek inside currently loaded Surah timestamps (gapless local Mishary / QDC)
+    if (
+      target.surah === surahNumber &&
+      this.timestamps.length > 0 &&
+      this.audio?.src &&
+      this.queue.length === 0
+    ) {
+      const ts = this.timestamps.find((t) => t.verseKey === targetKey);
+      if (ts) {
+        const withinLocalSeg =
+          this.localSegmentQueue.length === 0 ||
+          (() => {
+            const seg = this.localSegmentQueue[this.localSegmentIndex];
+            return Boolean(seg && seg.surah === target.surah && target.ayah >= seg.startAyah && target.ayah <= seg.endAyah);
+          })();
+
+        if (withinLocalSeg) {
+          const targetSec = Math.max(0, ts.timestampFrom / 1000);
+          if (this.audio.readyState >= 1) {
+            this.audio.currentTime = targetSec;
+          } else {
+            this.resumeSeekTargetSec = targetSec;
+          }
+          this.state = {
+            ...this.state,
+            surahNumber: target.surah,
+            ayahNumber: target.ayah,
+            pageNumber: target.page,
+            activeVerseKey: targetKey,
+            activeWordPosition: null,
+            currentTimeSec: targetSec,
+          };
+          this.emit();
+          this.updateMediaSession();
+          this.persistState(true);
+          return { surah: target.surah, ayah: target.ayah, page: target.page };
+        }
+      }
+    }
+
+    // 2) If inside an EveryAyah verse queue and target is in the queue, jump directly to it
+    if (this.queue.length > 0) {
+      const idx = this.queue.findIndex((q) => q.verseKey === targetKey);
+      if (idx >= 0) {
+        this.queueIndex = idx;
+        await this.playCurrentQueueItem();
+        return { surah: target.surah, ayah: target.ayah, page: target.page };
+      }
+    }
+
+    // 3) If inside a multi-surah local segment queue and target is in another segment of that queue
+    if (this.localSegmentQueue.length > 0) {
+      const segIdx = this.localSegmentQueue.findIndex(
+        (seg) => seg.surah === target.surah && target.ayah >= seg.startAyah && target.ayah <= seg.endAyah,
+      );
+      if (segIdx >= 0) {
+        this.localSegmentIndex = segIdx;
+        await this.playCurrentLocalSegment();
+        const seg = this.localSegmentQueue[segIdx];
+        const ts = seg?.timestamps.find((t) => t.verseKey === targetKey);
+        if (ts && this.audio) {
+          const sec = Math.max(0, ts.timestampFrom / 1000);
+          if (this.audio.readyState >= 1) this.audio.currentTime = sec;
+          else this.resumeSeekTargetSec = sec;
+          this.state = {
+            ...this.state,
+            surahNumber: target.surah,
+            ayahNumber: target.ayah,
+            pageNumber: target.page,
+            activeVerseKey: targetKey,
+            currentTimeSec: sec,
+          };
+          this.emit();
+        }
+        return { surah: target.surah, ayah: target.ayah, page: target.page };
+      }
+    }
+
+    // 4) Cross-surah or outside current segment: load target cleanly in the appropriate mode
+    if (isKhatmaMode) {
+      await this.playKhatma(target.surah, target.ayah);
+    } else if (playbackMode === 'surah' || playbackMode === 'continuous') {
+      await this.playSurah(target.surah, { startAyah: target.ayah, mode: playbackMode });
+    } else if (playbackMode === 'page') {
+      await this.playPage(target.page, targetKey);
+    } else {
+      await this.playAyah(target.surah, target.ayah);
+    }
+    return { surah: target.surah, ayah: target.ayah, page: target.page };
+  }
+
+  public async nextAyah() {
+    return this.stepAyah(1);
+  }
+
+  public async prevAyah() {
+    return this.stepAyah(-1);
+  }
+
   public async nextStep() {
     this.cancelActiveNarration();
     if (this.localSegmentQueue.length > 0 && this.localSegmentIndex + 1 < this.localSegmentQueue.length) {
@@ -1242,6 +1453,7 @@ class SmartQuranAudioEngine {
       activeListeningContext: null,
       activeWirdHalfHizb: null,
       completedSegmentRounds: 0,
+      isKhatmaMode: false,
       isNarratingTafsir: false,
       activeTafsirNarration: null,
     };
@@ -1433,6 +1645,11 @@ class SmartQuranAudioEngine {
       listeningSecondsThisSession: this.state.listeningSecondsThisSession + deltaListen,
       unflushedListenSec: this.unflushedListenSec,
     };
+    if (this.state.isKhatmaMode && (ayahNumber !== prevAyah || this.state.surahNumber !== prevSurah)) {
+      khatmaService.savePosition(this.state.surahNumber, ayahNumber, {
+        reciterId: this.state.reciter.id,
+      });
+    }
     this.emit();
     this.persistState(false);
   };
@@ -1526,6 +1743,16 @@ class SmartQuranAudioEngine {
           await this.playCurrentQueueItem();
           return;
         }
+        if (this.state.isKhatmaMode) {
+          const wrappedKhatma = this.state.surahNumber >= TOTAL_SURAHS;
+          const nextSurah = wrappedKhatma ? 1 : this.state.surahNumber + 1;
+          khatmaService.savePosition(nextSurah, 1, {
+            reciterId: this.state.reciter.id,
+            completedKhatmaNow: wrappedKhatma,
+          });
+          await this.playKhatma(nextSurah, 1);
+          return;
+        }
         const nextCompleted = this.state.completedSegmentRounds + 1;
         if (repeatCount === 0 || currentRepeatIteration < repeatCount) {
           this.queueIndex = 0;
@@ -1565,8 +1792,17 @@ class SmartQuranAudioEngine {
     }
 
     if (playbackMode === 'continuous') {
-      const nextSurah = this.state.surahNumber >= TOTAL_SURAHS ? 1 : this.state.surahNumber + 1;
-      await this.playSurah(nextSurah, { mode: 'continuous' });
+      const wrappedKhatma = this.state.surahNumber >= TOTAL_SURAHS;
+      const nextSurah = wrappedKhatma ? 1 : this.state.surahNumber + 1;
+      if (this.state.isKhatmaMode) {
+        khatmaService.savePosition(nextSurah, 1, {
+          reciterId: this.state.reciter.id,
+          completedKhatmaNow: wrappedKhatma,
+        });
+        await this.playKhatma(nextSurah, 1);
+      } else {
+        await this.playSurah(nextSurah, { mode: 'continuous' });
+      }
       return;
     }
 
@@ -1663,6 +1899,11 @@ class SmartQuranAudioEngine {
 
   private handleBeforeUnload = () => {
     void this.flushRealListeningLog(3);
+    if (this.state.isKhatmaMode) {
+      khatmaService.savePosition(this.state.surahNumber, this.state.ayahNumber, {
+        reciterId: this.state.reciter.id,
+      });
+    }
     this.persistState(true);
   };
 }

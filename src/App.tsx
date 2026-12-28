@@ -20,6 +20,7 @@ import {
 import { db, getKV, setKV, type UserSettingsRecord } from './db/wirdiDb';
 import { audioEngine, type AudioEngineSnapshot } from './services/audioEngine';
 import { authService, type AuthSnapshot } from './services/authService';
+import { khatmaService, type FullKhatmaState } from './services/khatmaService';
 import {
   WELCOME_AYAH,
   welcomeAyahService,
@@ -107,6 +108,7 @@ export function App() {
   const [moreTab, setMoreTab] = useState<MorePageId | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(initialMemory.lastPage || 2);
   const [audioSnap, setAudioSnap] = useState<AudioEngineSnapshot>(() => audioEngine.getSnapshot());
+  const [khatma, setKhatma] = useState<FullKhatmaState>(() => khatmaService.getState());
   const [authSnap, setAuthSnap] = useState<AuthSnapshot>(() => authService.getSnapshot());
   const [welcomeSnap, setWelcomeSnap] = useState<WelcomeAyahSnapshot>(() => welcomeAyahService.getSnapshot());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readThemeSync());
@@ -164,6 +166,7 @@ export function App() {
         audioEngine.restorePersistedState(),
         getKV<UserSettingsRecord>('settings'),
         db.srsCards.where('dueAt').belowOrEqual(Date.now()).count(),
+        khatmaService.hydrateFromDb(),
       ]);
       if (dbMemory.updatedAt > 0) {
         setMemory(dbMemory);
@@ -203,6 +206,9 @@ export function App() {
     return unsub;
   }, []);
 
+  // Subscribe to Full-Quran Khatma saved position updates
+  useEffect(() => khatmaService.subscribe((next) => setKhatma(next)), []);
+
   // Play Surah Al-Qamar 54:17 softly in the background upon entering Yusr
   useEffect(() => {
     const unsubWelcome = welcomeAyahService.subscribe((snap) => setWelcomeSnap(snap));
@@ -226,6 +232,7 @@ export function App() {
       }
     });
     void audioEngine.restorePersistedState();
+    void khatmaService.hydrateFromDb();
     setPlanRefreshSignal((n) => n + 1);
   }, []);
 
@@ -238,10 +245,10 @@ export function App() {
   // Automatic debounced background cloud backup when signed in and user progresses
   useEffect(() => {
     if (!authSnap.user) return;
-    if (planRefreshSignal > 0 || audioSnap.listenLogRevision > 0) {
+    if (planRefreshSignal > 0 || audioSnap.listenLogRevision > 0 || khatma.updatedAt > 0) {
       authService.scheduleAutoCloudSync();
     }
-  }, [authSnap.user, planRefreshSignal, audioSnap.listenLogRevision]);
+  }, [authSnap.user, planRefreshSignal, audioSnap.listenLogRevision, khatma.updatedAt]);
 
   const openAccountPage = useCallback(() => {
     setMainTab('more');
@@ -639,6 +646,7 @@ export function App() {
               {mainTab === 'home' ? (
                 <HomeDashboard
                   audioSnap={audioSnap}
+                  khatma={khatma}
                   memory={memory}
                   reminder={settings.reminder}
                   onUpdateReminder={(next) => updateSettings((s) => ({ ...s, reminder: next }))}
@@ -652,6 +660,10 @@ export function App() {
                   onOpenTafsirAudio={() => {
                     setMainTab('more');
                     setMoreTab('tafsir_audio');
+                  }}
+                  onOpenFullKhatma={() => {
+                    setMainTab('more');
+                    setMoreTab('full_khatma');
                   }}
                   onResumeFromMemory={handleResumeFromMemory}
                   onRestartFromBeginning={handleRestartFromBeginning}
@@ -687,6 +699,7 @@ export function App() {
                   onChangeTheme={changeTheme}
                   onOpenDrivingMode={() => setDrivingModeOpen(true)}
                   audioSnap={audioSnap}
+                  khatma={khatma}
                   authSnap={authSnap}
                   onCloudRestored={handleCloudRestored}
                   refreshSignal={planRefreshSignal}

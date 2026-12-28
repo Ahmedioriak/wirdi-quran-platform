@@ -21,6 +21,14 @@ import { formatCompletedRoundsAr, formatWirdLoopStatusAr } from '../src/services
 import { buildSpokenExplanationScript, getAuthenticStoryForAyah } from '../src/data/asbabAlNuzul';
 import { buildGoogleTtsUrl, splitArabicIntoSpeechChunks } from '../src/services/tafsirNarrator';
 import {
+  getGlobalAyahIndex,
+  getKhatmaProgressPercent,
+  getNextAyah,
+  getPrevAyah,
+  khatmaService,
+  TOTAL_QURAN_AYAHS,
+} from '../src/services/khatmaService';
+import {
   calculatePeriodStats,
   computeNextReview,
   CORE_MILESTONE_DAYS,
@@ -868,5 +876,65 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
       [4, 4],
       [1, 7],
     ]);
+  });
+
+  it('tracks Full-Quran Khatma position across all 6,236 ayahs with exact prev/next ayah stepping across Surah boundaries', () => {
+    expect(TOTAL_QURAN_AYAHS).toBe(6236);
+    expect(getGlobalAyahIndex(1, 1)).toBe(1);
+    expect(getGlobalAyahIndex(1, 7)).toBe(7);
+    expect(getGlobalAyahIndex(2, 1)).toBe(8);
+    expect(getGlobalAyahIndex(114, 6)).toBe(6236);
+    expect(getKhatmaProgressPercent(1, 1)).toBe(0);
+    expect(getKhatmaProgressPercent(114, 6)).toBe(100);
+
+    // Next ayah crosses Al-Fatihah 1:7 -> Al-Baqarah 2:1
+    const nextFromFatiha = getNextAyah(1, 7);
+    expect(nextFromFatiha.surah).toBe(2);
+    expect(nextFromFatiha.ayah).toBe(1);
+    expect(nextFromFatiha.page).toBe(2);
+    expect(nextFromFatiha.wrappedKhatma).toBe(false);
+
+    // Prev ayah crosses Al-Baqarah 2:1 -> Al-Fatihah 1:7
+    const prevFromBaqarah = getPrevAyah(2, 1);
+    expect(prevFromBaqarah.surah).toBe(1);
+    expect(prevFromBaqarah.ayah).toBe(7);
+    expect(prevFromBaqarah.page).toBe(1);
+    expect(prevFromBaqarah.atStart).toBe(false);
+
+    // Prev ayah at 1:1 stays safely at start
+    const prevAtStart = getPrevAyah(1, 1);
+    expect(prevAtStart.surah).toBe(1);
+    expect(prevAtStart.ayah).toBe(1);
+    expect(prevAtStart.atStart).toBe(true);
+
+    // Next ayah at An-Nas 114:6 wraps to 1:1 and marks Khatma complete!
+    const wrapEnd = getNextAyah(114, 6);
+    expect(wrapEnd.surah).toBe(1);
+    expect(wrapEnd.ayah).toBe(1);
+    expect(wrapEnd.wrappedKhatma).toBe(true);
+
+    // Stateful Khatma service saves exact stop position and supports stepNextAyah / stepPrevAyah
+    khatmaService.startNewKhatma(false);
+    const saved = khatmaService.savePosition(18, 10, { reciterId: 'alafasy' });
+    expect(saved.surahNumber).toBe(18);
+    expect(saved.ayahNumber).toBe(10);
+    expect(saved.pageNumber).toBe(294);
+
+    const steppedFwd = khatmaService.stepNextAyah();
+    expect(steppedFwd.state.surahNumber).toBe(18);
+    expect(steppedFwd.state.ayahNumber).toBe(11);
+
+    const steppedBack = khatmaService.stepPrevAyah();
+    expect(steppedBack.state.surahNumber).toBe(18);
+    expect(steppedBack.state.ayahNumber).toBe(10);
+
+    // Completing 114:6 increments completedKhatmas & khatmaNumber cleanly
+    khatmaService.savePosition(114, 6);
+    const finished = khatmaService.stepNextAyah();
+    expect(finished.wrappedKhatma).toBe(true);
+    expect(finished.state.surahNumber).toBe(1);
+    expect(finished.state.ayahNumber).toBe(1);
+    expect(finished.state.completedKhatmas).toBeGreaterThanOrEqual(1);
+    expect(finished.state.khatmaNumber).toBeGreaterThanOrEqual(2);
   });
 });

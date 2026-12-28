@@ -192,6 +192,7 @@ export interface WirdiExportSnapshot {
   settings: UserSettingsRecord | null;
   continuousPlanV2?: unknown;
   wirdiMemory?: unknown;
+  fullKhatmaState?: unknown;
 }
 
 export async function getKV<T>(key: string): Promise<T | null> {
@@ -204,7 +205,7 @@ export async function setKV<T>(key: string, value: T): Promise<void> {
 }
 
 export async function exportUserSnapshot(): Promise<WirdiExportSnapshot> {
-  const [srsCards, reviewLogs, bookmarks, notes, playerState, settings, continuousPlanV2, wirdiMemory] =
+  const [srsCards, reviewLogs, bookmarks, notes, playerState, settings, continuousPlanV2, wirdiMemory, fullKhatmaState] =
     await Promise.all([
       db.srsCards.toArray(),
       db.reviewLogs.toArray(),
@@ -214,6 +215,7 @@ export async function exportUserSnapshot(): Promise<WirdiExportSnapshot> {
       getKV<UserSettingsRecord>('settings'),
       getKV<unknown>('continuousPlanV2'),
       getKV<unknown>('wirdiMemory'),
+      getKV<unknown>('fullKhatmaState'),
     ]);
   return {
     schemaVersion: 1,
@@ -227,6 +229,7 @@ export async function exportUserSnapshot(): Promise<WirdiExportSnapshot> {
     settings,
     continuousPlanV2: continuousPlanV2 ?? undefined,
     wirdiMemory: wirdiMemory ?? undefined,
+    fullKhatmaState: fullKhatmaState ?? undefined,
   };
 }
 
@@ -274,6 +277,7 @@ export async function importUserSnapshot(
     if (snap.settings) await db.kv.put({ key: 'settings', value: snap.settings });
     if (snap.continuousPlanV2) await db.kv.put({ key: 'continuousPlanV2', value: snap.continuousPlanV2 });
     if (snap.wirdiMemory) await db.kv.put({ key: 'wirdiMemory', value: snap.wirdiMemory });
+    if (snap.fullKhatmaState) await db.kv.put({ key: 'fullKhatmaState', value: snap.fullKhatmaState });
   });
 
   // Mirror restored memory and continuous plan synchronously into localStorage so reloads reflect cloud state immediately
@@ -281,6 +285,7 @@ export async function importUserSnapshot(
     try {
       if (snap.wirdiMemory) window.localStorage.setItem('wirdi_memory_v1', JSON.stringify(snap.wirdiMemory));
       if (snap.continuousPlanV2) window.localStorage.setItem('wirdi_plan_mirror_v2', JSON.stringify(snap.continuousPlanV2));
+      if (snap.fullKhatmaState) window.localStorage.setItem('yusr_full_khatma_v1', JSON.stringify(snap.fullKhatmaState));
     } catch {}
   }
 

@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BellOff,
+  BookMarked,
   BookOpen,
   CalendarCheck,
   CalendarPlus,
   Car,
   Check,
   ChevronLeft,
+  ChevronRight,
   EyeOff,
   Flame,
   MessageSquareText,
@@ -47,6 +49,12 @@ import {
   type ReviewRepeatCount,
 } from '../services/continuousPlan';
 import { audioEngine, type AudioEngineSnapshot } from '../services/audioEngine';
+import {
+  getKhatmaProgressPercent,
+  khatmaService,
+  TOTAL_QURAN_AYAHS,
+  type FullKhatmaState,
+} from '../services/khatmaService';
 import { RECITERS } from '../data/reciters';
 import type { WirdiMemoryState } from '../services/memoryService';
 import {
@@ -69,6 +77,7 @@ import { Button, cx, IconButton, Section, Sheet, Switch, toast } from './ui';
 
 interface HomeDashboardProps {
   audioSnap: AudioEngineSnapshot;
+  khatma: FullKhatmaState;
   memory: WirdiMemoryState;
   reminder: ReminderConfig;
   onUpdateReminder: (next: ReminderConfig) => void;
@@ -79,6 +88,7 @@ interface HomeDashboardProps {
   onOpenFullSchedule: () => void;
   onOpenProgressLedger: () => void;
   onOpenTafsirAudio: () => void;
+  onOpenFullKhatma: () => void;
   refreshSignal: number;
   onPlanMutated: () => void;
 }
@@ -90,6 +100,7 @@ function shortTaskTitle(title: string): string {
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   audioSnap,
+  khatma,
   memory,
   reminder,
   onUpdateReminder,
@@ -100,6 +111,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenFullSchedule,
   onOpenProgressLedger,
   onOpenTafsirAudio,
+  onOpenFullKhatma,
   refreshSignal,
   onPlanMutated,
 }) => {
@@ -671,6 +683,97 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       </div>
 
       <div className="min-w-0 space-y-6">
+        {/* Full-Quran Khatma — auto-saves exact Surah & Ayah + 1-tap Prev/Next Ayah */}
+        <section
+          aria-labelledby="full-khatma-card-title"
+          className="card space-y-3.5 p-4"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-primary-ink">
+                <BookMarked className="size-4 shrink-0" />
+                <h2 id="full-khatma-card-title">الختمة الكاملة #{khatma.khatmaNumber}</h2>
+                <span className="tabular text-ink-2">
+                  • {getKhatmaProgressPercent(khatma.surahNumber, khatma.ayahNumber)}%
+                </span>
+              </div>
+              <p className="font-kufi mt-1 truncate text-xl font-semibold">
+                سورة {surahName(khatma.surahNumber)}
+              </p>
+              <p className="tabular mt-0.5 text-[13px] text-ink-2">
+                توقفت عند الآية {khatma.ayahNumber} • صفحة {khatma.pageNumber} • الجزء {khatma.juzNumber}
+              </p>
+            </div>
+            <Button variant="ghost" size="sm" onClick={onOpenFullKhatma}>
+              التفاصيل
+              <ChevronLeft className="size-4" />
+            </Button>
+          </div>
+
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-sunken" dir="rtl">
+            <div
+              className="h-full rounded-full bg-primary transition-all duration-300"
+              style={{
+                width: `${Math.max(1.5, (khatma.globalAyahIndex / TOTAL_QURAN_AYAHS) * 100)}%`,
+              }}
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              className="flex-1"
+              icon={
+                audioSnap.isKhatmaMode && audioSnap.isPlaying ? (
+                  <Pause className="size-4 fill-current" />
+                ) : (
+                  <Play className="size-4 fill-current" />
+                )
+              }
+              onClick={() => {
+                if (audioSnap.isKhatmaMode && audioSnap.isPlaying) {
+                  audioEngine.pause();
+                } else {
+                  void audioEngine.playKhatma(khatma.surahNumber, khatma.ayahNumber);
+                }
+              }}
+            >
+              {audioSnap.isKhatmaMode && audioSnap.isPlaying ? 'إيقاف الختمة' : 'أكمل الختمة'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={khatma.surahNumber === 1 && khatma.ayahNumber === 1}
+              icon={<ChevronRight className="size-4" />}
+              onClick={() => {
+                if (audioSnap.isKhatmaMode) {
+                  void audioEngine.prevAyah();
+                } else {
+                  const { state } = khatmaService.stepPrevAyah();
+                  toast(`رجعت إلى ${surahName(state.surahNumber)} — الآية ${state.ayahNumber}`);
+                }
+              }}
+            >
+              ارجع آية
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (audioSnap.isKhatmaMode) {
+                  void audioEngine.nextAyah();
+                } else {
+                  const { state } = khatmaService.stepNextAyah();
+                  toast(`تقدّمت إلى ${surahName(state.surahNumber)} — الآية ${state.ayahNumber}`);
+                }
+              }}
+            >
+              قدّم آية
+              <ChevronLeft className="size-4" />
+            </Button>
+          </div>
+        </section>
+
         {/* Continue */}
         <section className="card flex items-center gap-3 p-4">
           <div className="min-w-0 flex-1">

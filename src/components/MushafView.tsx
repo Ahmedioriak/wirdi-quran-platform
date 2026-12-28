@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookMarked,
   Bookmark,
   BookmarkCheck,
   BookOpen,
@@ -31,6 +32,7 @@ import {
 } from '../data/quranMeta';
 import { ensureQcfPageFont, getMushafPage, getQcfFontFamily } from '../services/quranApi';
 import { getAyahTafsirMuyassar, type TafsirEntry } from '../services/tafsirService';
+import { khatmaService } from '../services/khatmaService';
 import { shareOrDownloadAyahCard } from '../services/ayahCardGenerator';
 import { arabicError, surahName } from '../lib/format';
 import { MushafIndexSheet } from './MushafIndexSheet';
@@ -702,7 +704,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
                 <X className="size-5" />
               </IconButton>
             </div>
-            <div className="grid shrink-0 grid-cols-6 gap-0.5 px-1.5 pb-2.5">
+            <div className="grid shrink-0 grid-cols-7 gap-0.5 px-1.5 pb-2.5">
               {[
                 {
                   label: 'اسمعها',
@@ -713,6 +715,14 @@ export const MushafView: React.FC<MushafViewProps> = ({
                   label: 'أكمل منها',
                   icon: <ListStart className="size-5" />,
                   onClick: () => onPlayPageFrom(pageNumber, selectedVerseObj.verseKey),
+                },
+                {
+                  label: 'للختمة',
+                  icon: <BookMarked className="size-5 text-accent" />,
+                  onClick: () => {
+                    khatmaService.savePosition(selectedVerseObj.surahNumber, selectedVerseObj.ayahNumber);
+                    toast(`حُفظ موضع الختمة عند ${surahName(selectedVerseObj.surahNumber)} — الآية ${selectedVerseObj.ayahNumber}.`);
+                  },
                 },
                 {
                   label: 'كرّر 3',

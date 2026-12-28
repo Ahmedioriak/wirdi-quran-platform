@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookMarked,
   BookOpen,
   Car,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   MessageSquareText,
   Moon,
@@ -221,6 +224,11 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                     ? snapshot.reciter.nameAr
                     : `الآية ${snapshot.ayahNumber}، ${snapshot.reciter.nameAr}`}
                 </span>
+                {snapshot.isKhatmaMode ? (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white/12 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                    الختمة
+                  </span>
+                ) : null}
                 {snapshot.tafsirNarrationEnabled ? (
                   <span className="inline-flex shrink-0 items-center gap-0.5 text-accent">
                     <MessageSquareText className="size-3.5" />
@@ -247,15 +255,15 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           {/* Wide screens: full transport and scrubber in the bar */}
           <div className="hidden flex-1 items-center gap-3 px-4 lg:flex" dir="ltr">
             <IconButton
-              label="السابق"
-              onClick={() => void audioEngine.prevStep()}
+              label="الآية السابقة"
+              onClick={() => void audioEngine.prevAyah()}
               className="text-white! hover:bg-white/12!"
             >
               <SkipBack className="size-5" />
             </IconButton>
             <IconButton
-              label="التالي"
-              onClick={() => void audioEngine.nextStep()}
+              label="الآية التالية"
+              onClick={() => void audioEngine.nextAyah()}
               className="text-white! hover:bg-white/12!"
             >
               <SkipForward className="size-5" />
@@ -267,13 +275,22 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             <span className="tabular w-12 text-xs text-on-ground-2">{formatClock(snapshot.durationSec)}</span>
           </div>
 
-          <IconButton
-            label="التالي"
-            onClick={() => void audioEngine.nextStep()}
-            className="text-white! hover:bg-white/12! lg:hidden"
-          >
-            <SkipForward className="size-5" />
-          </IconButton>
+          <div className="flex items-center lg:hidden">
+            <IconButton
+              label="ارجع آية"
+              onClick={() => void audioEngine.prevAyah()}
+              className="text-white! hover:bg-white/12!"
+            >
+              <ChevronRight className="size-5" />
+            </IconButton>
+            <IconButton
+              label="قدّم آية"
+              onClick={() => void audioEngine.nextAyah()}
+              className="text-white! hover:bg-white/12!"
+            >
+              <ChevronLeft className="size-5" />
+            </IconButton>
+          </div>
           <span className="me-2 hidden lg:block">
             <Button variant="glass" size="sm" onClick={() => setOpen(true)}>
               خيارات التلاوة
@@ -318,9 +335,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               </div>
               <div className="mt-2 flex items-center justify-center gap-2.5">
                 <IconButton
-                  label="السابق"
+                  label="الآية السابقة"
                   className="text-white! hover:bg-white/12!"
-                  onClick={() => void audioEngine.prevStep()}
+                  onClick={() => void audioEngine.prevAyah()}
                 >
                   <SkipBack className="size-6" />
                 </IconButton>
@@ -347,12 +364,30 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                   <RotateCw className="size-5" />
                 </IconButton>
                 <IconButton
-                  label="التالي"
+                  label="الآية التالية"
                   className="text-white! hover:bg-white/12!"
-                  onClick={() => void audioEngine.nextStep()}
+                  onClick={() => void audioEngine.nextAyah()}
                 >
                   <SkipForward className="size-6" />
                 </IconButton>
+              </div>
+              <div className="mt-3 flex items-center justify-center gap-2" dir="rtl">
+                <Button
+                  variant="glass"
+                  size="sm"
+                  icon={<ChevronRight className="size-4" />}
+                  onClick={() => void audioEngine.prevAyah()}
+                >
+                  ارجع آية
+                </Button>
+                <Button
+                  variant="glass"
+                  size="sm"
+                  onClick={() => void audioEngine.nextAyah()}
+                >
+                  قدّم آية
+                  <ChevronLeft className="size-4" />
+                </Button>
               </div>
             </div>
           </div>
@@ -490,6 +525,17 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 onClick={() => void audioEngine.playSurah(snapshot.surahNumber, { mode: 'surah' })}
               >
                 السورة كاملة
+              </Button>
+              <Button
+                variant="outline"
+                icon={<BookMarked className="size-4" />}
+                onClick={() => {
+                  setOpen(false);
+                  void audioEngine.playKhatma();
+                  toast('بدأ تشغيل الختمة الكاملة من آخر آية وقفت عندها.');
+                }}
+              >
+                أكمل الختمة
               </Button>
               <Button
                 variant="outline"
