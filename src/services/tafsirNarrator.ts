@@ -1,13 +1,64 @@
 /**
- * Arabic Tafsir & Story Narrator powered by **Google TTS** (`/api/tts` returning real MP3 audio).
- * - Uses a dedicated HTMLAudioElement unlocked on user interaction (works on iPhone, Android, Desktop).
- * - Splits long Tafsir text into clean <= 170-char Arabic sentence chunks.
- * - Pre-fetches the next chunk in RAM while the current chunk plays for seamless flow.
- * - Falls back gracefully to local browser Arabic TTS when offline, or timed readable display
- *   when neither network nor OS Arabic voices are available.
+ * Arabic Tafsir & Story Narrator powered by **Google TTS** (`/api/tts` returning real MP3 audio)
+ * with 3-layer permanent offline storage:
+ *  1) Local disk library (`/audio/tafsir-google-tts/SSS/AAA.mp3` when downloaded on host via `npm run download:tafsir-tts`)
+ *  2) Permanent Browser Cache Storage (`yusr-tts-audio-v1` — persists across reloads & works 100% offline on phone & PC!)
+ *  3) Live Google TTS endpoint (`/api/tts`) that automatically caches every played MP3 into `yusr-tts-audio-v1`!
  */
 
-export type TtsProviderUsed = 'google-tts' | 'device-tts' | 'visual';
+import { getSpokenTafsirForRange } from './tafsirService';
+
+export type TtsProviderUsed = 'local-disk' | 'offline-cache' | 'google-tts' | 'device-tts' | 'visual';
+
+export const OFFLINE_TTS_CACHE_NAME = 'yusr-tts-audio-v1';
+
+export interface OfflineTafsirCacheStats {
+  browserCachedClips: number;
+  diskDownloadedAyahs: number;
+}
+
+export interface BulkDownloadProgress {
+  completedAyahs: number;
+  totalAyahs: number;
+  cachedClips: number;
+  failedAyahs: number;
+}
+
+interface DiskTafsirManifest {
+  ayahKeys?: string[];
+  totalFiles?: number;
+  updatedAt?: string;
+}
+
+let diskManifestPromise: Promise<Set<string>> | null = null;
+let diskManifestSet: Set<string> | null = null;
+
+export async function probeDiskTafsirTtsManifest(forceRefresh = false): Promise<Set<string>> {
+  if (!forceRefresh && diskManifestSet) return diskManifestSet;
+  if (!forceRefresh && diskManifestPromise) return diskManifestPromise;
+  if (typeof window === 'undefined') return new Set();
+
+  diskManifestPromise = (async () => {
+    try {
+      const res = await fetch('/audio/tafsir-google-tts/manifest.json', { cache: 'no-cache' });
+      if (!res.ok) {
+        diskManifestSet = new Set();
+        return diskManifestSet;
+      }
+      const json = (await res.json()) as DiskTafsirManifest;
+      diskManifestSet = new Set(Array.isArray(json.ayahKeys) ? json.ayahKeys : []);
+      return diskManifestSet;
+    } catch {
+      diskManifestSet = new Set();
+      return diskManifestSet;
+    }
+  })();
+  return diskManifestPromise;
+}
+
+export function getDiskTafsirMp3Url(surah: number, ayah: number): string {
+  return `/audio/tafsir-google-tts/${String(surah).padStart(3, '0')}/${String(ayah).padStart(3, '0')}.mp3`;
+}
 
 export function supportsArabicTts(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
@@ -91,6 +142,34 @@ export function pickBestArabicVoice(): SpeechSynthesisVoice | null {
   return bestScore > 0 ? best : null;
 }
 
+export async function getOfflineTafsirCacheStats(): Promise<OfflineTafsirCacheStats> {
+  let browserCachedClips = 0;
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(OFFLINE_TTS_CACHE_NAME);
+      const keys = await cache.keys();
+      browserCachedClips = keys.length;
+    } catch {
+      // Ignore cache quota errors
+    }
+  }
+  const diskSet = await probeDiskTafsirTtsManifest();
+  return {
+    browserCachedClips,
+    diskDownloadedAyahs: diskSet.size,
+  };
+}
+
+export async function clearOfflineTafsirCache(): Promise<void> {
+  if (typeof caches !== 'undefined') {
+    try {
+      await caches.delete(OFFLINE_TTS_CACHE_NAME);
+    } catch {
+      // Safe no-op
+    }
+  }
+}
+
 // Tiny silent WAV data URI to unlock HTMLAudioElement on iOS Safari inside a user gesture
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
@@ -113,10 +192,6 @@ class GoogleArabicTafsirNarrator {
     return this.ttsAudio;
   }
 
-  /**
-   * Unlocks HTMLAudioElement (for Google TTS MP3) inside a user click/tap so iOS Safari
-   * allows automatic spoken narration when the Sheikh finishes an Ayah.
-   */
   public unlockOnUserGesture(): void {
     if (this.unlocked) return;
     this.unlocked = true;
@@ -172,33 +247,73 @@ class GoogleArabicTafsirNarrator {
     }
   }
 
-  private async fetchGoogleTtsChunkBlob(chunk: string): Promise<Blob | null> {
-    const cached = this.chunkBlobCache.get(chunk);
-    if (cached) return cached;
+  /**
+   * Resolves a Google TTS chunk Blob from:
+   *  1) RAM cache
+   *  2) Permanent Browser Cache Storage (`yusr-tts-audio-v1` — 100% offline!)
+   *  3) Live `/api/tts` (and permanently saves it into `yusr-tts-audio-v1`)
+   */
+  public async fetchAndCacheGoogleTtsChunk(chunk: string): Promise<{ blob: Blob; fromCache: boolean } | null> {
+    const ramHit = this.chunkBlobCache.get(chunk);
+    if (ramHit) return { blob: ramHit, fromCache: true };
+
+    const url = buildGoogleTtsUrl(chunk, 'ar');
+
+    // Check permanent browser offline Cache Storage first (works even in Airplane Mode!)
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(OFFLINE_TTS_CACHE_NAME);
+        const cachedRes = await cache.match(url);
+        if (cachedRes && cachedRes.ok) {
+          const blob = await cachedRes.blob();
+          if (blob && blob.size >= 200) {
+            this.rememberInRam(chunk, blob);
+            return { blob, fromCache: true };
+          }
+        }
+      } catch {
+        // Continue to network
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return null;
+    }
 
     try {
-      const res = await fetch(buildGoogleTtsUrl(chunk, 'ar'), {
-        signal: AbortSignal.timeout(10_000),
-      });
+      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!res.ok) return null;
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('audio')) return null;
+
+      // Save permanently into browser Cache Storage before reading body
+      if (typeof caches !== 'undefined') {
+        try {
+          const cache = await caches.open(OFFLINE_TTS_CACHE_NAME);
+          await cache.put(url, res.clone());
+        } catch {
+          // Ignore storage quota warning
+        }
+      }
+
       const blob = await res.blob();
       if (!blob || blob.size < 200) return null;
-
-      // Bound in-memory cache to 80 recent chunks (~3 MB max)
-      if (this.chunkBlobCache.size >= 80) {
-        const firstKey = this.chunkBlobCache.keys().next().value;
-        if (firstKey) this.chunkBlobCache.delete(firstKey);
-      }
-      this.chunkBlobCache.set(chunk, blob);
-      return blob;
+      this.rememberInRam(chunk, blob);
+      return { blob, fromCache: false };
     } catch {
       return null;
     }
   }
 
-  private playAudioBlob(blob: Blob, rate: number, runId: number): Promise<boolean> {
+  private rememberInRam(chunk: string, blob: Blob) {
+    if (this.chunkBlobCache.size >= 100) {
+      const firstKey = this.chunkBlobCache.keys().next().value;
+      if (firstKey) this.chunkBlobCache.delete(firstKey);
+    }
+    this.chunkBlobCache.set(chunk, blob);
+  }
+
+  private playAudioUrlOrBlob(source: string | Blob, rate: number, runId: number): Promise<boolean> {
     return new Promise((resolve) => {
       const el = this.ensureAudioElement();
       if (!el || runId !== this.activeRunId) {
@@ -224,17 +339,21 @@ class GoogleArabicTafsirNarrator {
           URL.revokeObjectURL(this.activeObjectUrl);
           this.activeObjectUrl = null;
         }
-        const objUrl = URL.createObjectURL(blob);
-        this.activeObjectUrl = objUrl;
+        let playableUrl: string;
+        if (typeof source === 'string') {
+          playableUrl = source;
+        } else {
+          playableUrl = URL.createObjectURL(source);
+          this.activeObjectUrl = playableUrl;
+        }
 
         el.onended = () => finish(true);
         el.onerror = () => finish(false);
         el.volume = 1;
-        el.src = objUrl;
+        el.src = playableUrl;
         el.playbackRate = rate;
 
-        // Watchdog timer so audio never hangs indefinitely
-        this.activeTimer = setTimeout(() => finish(true), 25_000);
+        this.activeTimer = setTimeout(() => finish(true), 45_000);
 
         const playPromise = el.play();
         if (playPromise) {
@@ -247,17 +366,93 @@ class GoogleArabicTafsirNarrator {
   }
 
   /**
-   * Speaks Arabic explanation text via **Google TTS MP3** (`/api/tts`) chunk-by-chunk
-   * (pre-fetching the next chunk while the current chunk plays).
-   * Falls back to device Web Speech API when offline, or readable timed display if no TTS available.
+   * Bulk-downloads Tafsir text + Google TTS MP3 chunks for a list of Ayahs into permanent
+   * Browser Cache Storage (`yusr-tts-audio-v1`) so they play 100% offline with zero network delay!
    */
-  public async speak(text: string, options?: { rate?: number }): Promise<boolean> {
+  public async downloadForAyahs(
+    ayahs: Array<{ surah: number; ayah: number }>,
+    onProgress?: (progress: BulkDownloadProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<BulkDownloadProgress> {
+    const progress: BulkDownloadProgress = {
+      completedAyahs: 0,
+      totalAyahs: ayahs.length,
+      cachedClips: 0,
+      failedAyahs: 0,
+    };
+    onProgress?.({ ...progress });
+
+    for (const item of ayahs) {
+      if (signal?.aborted) break;
+      try {
+        const script = await getSpokenTafsirForRange(item.surah, item.ayah, item.ayah);
+        if (signal?.aborted) break;
+        if (!script?.text) {
+          progress.failedAyahs += 1;
+          progress.completedAyahs += 1;
+          onProgress?.({ ...progress });
+          continue;
+        }
+        const chunks = splitArabicIntoSpeechChunks(script.text, 170);
+        let ayahOk = chunks.length > 0;
+        for (const chunk of chunks) {
+          if (signal?.aborted) break;
+          const hit = await this.fetchAndCacheGoogleTtsChunk(chunk);
+          if (hit) {
+            progress.cachedClips += 1;
+          } else {
+            ayahOk = false;
+          }
+        }
+        if (!ayahOk) progress.failedAyahs += 1;
+      } catch {
+        progress.failedAyahs += 1;
+      }
+      progress.completedAyahs += 1;
+      onProgress?.({ ...progress });
+    }
+
+    return progress;
+  }
+
+  /**
+   * Speaks Arabic explanation text preferring:
+   *  1) Pre-downloaded local disk MP3 (`/audio/tafsir-google-tts/SSS/AAA.mp3`)
+   *  2) Permanent offline Cache Storage (`yusr-tts-audio-v1`) + live Google TTS MP3 (`/api/tts`)
+   *  3) Device SpeechSynthesis fallback
+   *  4) Timed readable display fallback
+   */
+  public async speak(
+    text: string,
+    options?: { rate?: number; surah?: number; fromAyah?: number; toAyah?: number },
+  ): Promise<boolean> {
     this.stop();
     const runId = this.activeRunId;
+    const rate = Math.max(0.75, Math.min(1.5, options?.rate ?? 1));
+
+    // Tier 0: Local pre-downloaded Google TTS MP3 on disk (instant & 100% offline!)
+    if (
+      typeof window !== 'undefined' &&
+      typeof Audio !== 'undefined' &&
+      options?.surah &&
+      options?.fromAyah &&
+      options?.toAyah === options.fromAyah
+    ) {
+      const diskSet = await probeDiskTafsirTtsManifest();
+      if (runId !== this.activeRunId) return false;
+      const key = `${options.surah}:${options.fromAyah}`;
+      if (diskSet.has(key)) {
+        this.lastProvider = 'local-disk';
+        const diskUrl = getDiskTafsirMp3Url(options.surah, options.fromAyah);
+        const ok = await this.playAudioUrlOrBlob(diskUrl, rate, runId);
+        if (ok) return runId === this.activeRunId;
+        if (runId !== this.activeRunId) return false;
+      }
+    }
+
     const chunks = splitArabicIntoSpeechChunks(text, 170);
     if (chunks.length === 0) return true;
 
-    const rate = Math.max(0.75, Math.min(1.5, options?.rate ?? 1));
     const readableFallbackWait = (sample: string): Promise<boolean> => {
       this.lastProvider = 'visual';
       const waitMs = Math.min(9000, Math.max(3800, Math.round((sample.length * 42) / rate)));
@@ -269,26 +464,26 @@ class GoogleArabicTafsirNarrator {
       });
     };
 
-    // Tier 1: Real Google TTS MP3 audio stream (`/api/tts`)
-    if (typeof window !== 'undefined' && typeof Audio !== 'undefined' && navigator.onLine !== false) {
-      let nextBlobPromise: Promise<Blob | null> | null = this.fetchGoogleTtsChunkBlob(chunks[0]);
+    // Tier 1: Permanent Browser Offline Cache + Live Google TTS MP3 (`/api/tts`)
+    if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
+      let nextChunkPromise: Promise<{ blob: Blob; fromCache: boolean } | null> | null =
+        this.fetchAndCacheGoogleTtsChunk(chunks[0]);
       let googleSucceededAll = true;
 
       for (let i = 0; i < chunks.length; i++) {
         if (runId !== this.activeRunId) return false;
-        const blob = await nextBlobPromise;
+        const result = await nextChunkPromise;
         if (runId !== this.activeRunId) return false;
 
-        // Pre-fetch the next chunk in parallel while this chunk plays!
-        nextBlobPromise = i + 1 < chunks.length ? this.fetchGoogleTtsChunkBlob(chunks[i + 1]) : null;
+        nextChunkPromise = i + 1 < chunks.length ? this.fetchAndCacheGoogleTtsChunk(chunks[i + 1]) : null;
 
-        if (!blob) {
+        if (!result?.blob) {
           googleSucceededAll = false;
           break;
         }
 
-        this.lastProvider = 'google-tts';
-        const played = await this.playAudioBlob(blob, rate, runId);
+        this.lastProvider = result.fromCache ? 'offline-cache' : 'google-tts';
+        const played = await this.playAudioUrlOrBlob(result.blob, rate, runId);
         if (runId !== this.activeRunId) return false;
         if (!played) {
           googleSucceededAll = false;

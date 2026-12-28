@@ -1,14 +1,39 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpen, MessageSquareText, Pause, Play, Search, Sparkles, Volume2 } from 'lucide-react';
-import { ALL_SURAHS, getPageForAyah, getSurahInfo } from '../data/quranMeta';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Download,
+  HardDriveDownload,
+  MessageSquareText,
+  Pause,
+  Play,
+  Search,
+  Sparkles,
+  Trash2,
+  Volume2,
+  X,
+} from 'lucide-react';
+import {
+  ALL_SURAHS,
+  getAyahKeysForHalfHizbRange,
+  getPageForAyah,
+  getSurahInfo,
+} from '../data/quranMeta';
 import { AUTHENTIC_ASBAB_AL_NUZUL } from '../data/asbabAlNuzul';
 import {
   audioEngine,
   type AudioEngineSnapshot,
   type TafsirNarrationFrequency,
 } from '../services/audioEngine';
+import {
+  clearOfflineTafsirCache,
+  getOfflineTafsirCacheStats,
+  tafsirNarrator,
+  type BulkDownloadProgress,
+  type OfflineTafsirCacheStats,
+} from '../services/tafsirNarrator';
+import { buildContinuousSchedule, getAllPlanData } from '../services/continuousPlan';
 import { surahName } from '../lib/format';
-import { Button, cx, IconButton, Section, Segmented, SwitchRow, toast } from './ui';
+import { Button, cx, IconButton, Progress, Section, Segmented, SwitchRow, toast } from './ui';
 
 interface TafsirAudioPanelProps {
   audioSnap: AudioEngineSnapshot;
@@ -30,8 +55,95 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
   const [selectedSurah, setSelectedSurah] = useState<number>(audioSnap.surahNumber || 2);
   const [selectedAyah, setSelectedAyah] = useState<number>(audioSnap.ayahNumber || 1);
   const [storyQuery, setStoryQuery] = useState('');
+  const [cacheStats, setCacheStats] = useState<OfflineTafsirCacheStats>({
+    browserCachedClips: 0,
+    diskDownloadedAyahs: 0,
+  });
+  const [downloadProgress, setDownloadProgress] = useState<BulkDownloadProgress | null>(null);
+  const [downloadingLabel, setDownloadingLabel] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const refreshCacheStats = async () => {
+    setCacheStats(await getOfflineTafsirCacheStats());
+  };
+
+  useEffect(() => {
+    void refreshCacheStats();
+  }, [audioSnap.isNarratingTafsir]);
 
   const surahInfo = useMemo(() => getSurahInfo(selectedSurah), [selectedSurah]);
+
+  const handleDownloadSelectedSurah = async () => {
+    if (abortRef.current) return;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const label = `سورة ${surahName(selectedSurah)} (${surahInfo.ayahCount} آية)`;
+    setDownloadingLabel(label);
+    const ayahs = Array.from({ length: surahInfo.ayahCount }, (_, idx) => ({
+      surah: selectedSurah,
+      ayah: idx + 1,
+    }));
+    try {
+      const result = await tafsirNarrator.downloadForAyahs(
+        ayahs,
+        (p) => setDownloadProgress(p),
+        ctrl.signal,
+      );
+      await refreshCacheStats();
+      if (ctrl.signal.aborted) {
+        toast(`تم إيقاف التنزيل بعد حفظ ${result.completedAyahs} آية محلياً.`);
+      } else {
+        toast(`تم حفظ صوت الشرح لـ ${label} محلياً — يعمل الآن دون إنترنت.`);
+      }
+    } finally {
+      abortRef.current = null;
+      setDownloadingLabel(null);
+      setDownloadProgress(null);
+    }
+  };
+
+  const handleDownloadTodayWird = async () => {
+    if (abortRef.current) return;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      const data = await getAllPlanData();
+      const sched = buildContinuousSchedule({
+        plan: data.plan,
+        cards: data.cards,
+        logs: data.logs,
+        liveSessionListenSec: 0,
+      });
+      const seg = sched.todaySegment;
+      const items = getAyahKeysForHalfHizbRange(seg.startHalfHizb, seg.spanHalfHizbs);
+      setDownloadingLabel(`ورد اليوم (${seg.shortCodeAr} • ${items.length} آية)`);
+      const result = await tafsirNarrator.downloadForAyahs(
+        items.map((i) => ({ surah: i.surah, ayah: i.ayah })),
+        (p) => setDownloadProgress(p),
+        ctrl.signal,
+      );
+      await refreshCacheStats();
+      if (ctrl.signal.aborted) {
+        toast(`تم إيقاف التنزيل بعد حفظ ${result.completedAyahs} آية.`);
+      } else {
+        toast(`تم تنزيل صوت الشرح لورد اليوم (${seg.shortCodeAr}) محلياً على جهازك.`);
+      }
+    } finally {
+      abortRef.current = null;
+      setDownloadingLabel(null);
+      setDownloadProgress(null);
+    }
+  };
+
+  const handleCancelDownload = () => {
+    abortRef.current?.abort();
+  };
+
+  const handleClearCache = async () => {
+    await clearOfflineTafsirCache();
+    await refreshCacheStats();
+    toast('تم مسح مقاطع الشرح المحفوظة في المتصفح.');
+  };
 
   const storyEntries = useMemo(() => {
     const all = Object.entries(AUTHENTIC_ASBAB_AL_NUZUL).map(([verseKey, ctx]) => {
@@ -255,6 +367,87 @@ export const TafsirAudioPanel: React.FC<TafsirAudioPanelProps> = ({
               افتح في المصحف
             </Button>
           </div>
+        </div>
+      </Section>
+
+      {/* Offline Local Storage & 1-Tap Downloader */}
+      <Section
+        title="حفظ صوت الشرح محلياً (دون إنترنت)"
+        hint="كل آية تسمعها تُحفظ تلقائياً في جهازك للأبد، أو نزّل سورة/ورد اليوم بضغطة واحدة"
+      >
+        <div className="card space-y-4 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary-ink">
+                <HardDriveDownload className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">مكتبة الشرح المحلية على جهازك</p>
+                <p className="tabular mt-0.5 text-xs leading-relaxed text-ink-2">
+                  محفوظ في المتصفح: <strong className="text-ink">{cacheStats.browserCachedClips}</strong> مقطع صوتي
+                  {cacheStats.diskDownloadedAyahs > 0 ? (
+                    <>
+                      {' '}
+                      • مكتبة القرص المحلية:{' '}
+                      <strong className="text-primary-ink">{cacheStats.diskDownloadedAyahs} آية جاهزة</strong>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            </div>
+            {cacheStats.browserCachedClips > 0 && !downloadingLabel ? (
+              <IconButton label="مسح الكاش المحفوظ" onClick={() => void handleClearCache()}>
+                <Trash2 className="size-4" />
+              </IconButton>
+            ) : null}
+          </div>
+
+          {downloadingLabel && downloadProgress ? (
+            <div className="space-y-2 rounded-2xl bg-canvas p-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium">جارٍ تنزيل {downloadingLabel}…</span>
+                <button
+                  type="button"
+                  onClick={handleCancelDownload}
+                  className="inline-flex items-center gap-1 rounded-full bg-sunken px-2.5 py-0.5 font-medium text-ink hover:bg-line"
+                >
+                  <X className="size-3.5" />
+                  إيقاف
+                </button>
+              </div>
+              <Progress
+                value={
+                  downloadProgress.totalAyahs > 0
+                    ? Math.round((downloadProgress.completedAyahs / downloadProgress.totalAyahs) * 100)
+                    : 0
+                }
+                label={`تنزيل ${downloadingLabel}`}
+              />
+              <p className="tabular text-[11px] text-ink-2">
+                {downloadProgress.completedAyahs} من {downloadProgress.totalAyahs} آية ({downloadProgress.cachedClips}{' '}
+                ملف صوتي محفوظ)
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="tonal"
+                size="sm"
+                icon={<Download className="size-4" />}
+                onClick={() => void handleDownloadTodayWird()}
+              >
+                نزّل صوت الشرح لورد اليوم
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                icon={<Download className="size-4" />}
+                onClick={() => void handleDownloadSelectedSurah()}
+              >
+                نزّل سورة {surahName(selectedSurah)} كاملة ({surahInfo.ayahCount} آية)
+              </Button>
+            </div>
+          )}
         </div>
       </Section>
 

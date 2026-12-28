@@ -1135,7 +1135,12 @@ class SmartQuranAudioEngine {
       };
       this.emit();
 
-      await tafsirNarrator.speak(script.text, { rate: this.state.tafsirNarrationRate });
+      await tafsirNarrator.speak(script.text, {
+        rate: this.state.tafsirNarrationRate,
+        surah,
+        fromAyah,
+        toAyah,
+      });
       if (token !== this.narrationToken) return;
     }
 

@@ -12,7 +12,8 @@
     "verify:reciters": "node scripts/verify-reciters.mjs",
     "verify:mushaf": "node scripts/verify-mushaf.mjs",
     "download:alafasy": "node scripts/download-alafasy-library.mjs",
-    "organize:alafasy": "node scripts/organize-mishary-audio.mjs"
+    "organize:alafasy": "node scripts/organize-mishary-audio.mjs",
+    "download:tafsir-tts": "node scripts/download-tafsir-tts.mjs"
   },
   "dependencies": {
     "@fontsource-variable/readex-pro": "^6.0.1",
