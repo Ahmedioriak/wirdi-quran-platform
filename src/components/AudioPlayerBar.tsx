@@ -28,6 +28,8 @@ import {
   type TafsirNarrationFrequency,
   type TafsirPriorityMode,
 } from '../services/audioEngine';
+import { khatmaService } from '../services/khatmaService';
+import { authService } from '../services/authService';
 import { arabicError, formatClock, surahName } from '../lib/format';
 import { Button, cx, IconButton, Notice, NumberField, Segmented, Sheet, Spinner, SwitchRow, toast } from './ui';
 
@@ -377,7 +379,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                   <SkipForward className="size-6" />
                 </IconButton>
               </div>
-              <div className="mt-3 flex items-center justify-center gap-2" dir="rtl">
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2" dir="rtl">
                 <Button
                   variant="glass"
                   size="sm"
@@ -393,6 +395,22 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 >
                   قدّم آية
                   <ChevronLeft className="size-4" />
+                </Button>
+                <Button
+                  variant="glass"
+                  size="sm"
+                  icon={<BookMarked className="size-4 text-accent" />}
+                  onClick={() => {
+                    const saved = khatmaService.savePosition(snapshot.surahNumber, snapshot.ayahNumber, {
+                      reciterId: snapshot.reciter.id,
+                    });
+                    authService.scheduleAutoCloudSync();
+                    toast(
+                      `حُفظ مكان وقوفك في الختمة: سورة ${surahName(saved.surahNumber)} — الآية ${saved.ayahNumber} (ص ${saved.pageNumber}).`,
+                    );
+                  }}
+                >
+                  احفظ وقوفي للختمة
                 </Button>
               </div>
             </div>

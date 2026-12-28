@@ -76,6 +76,8 @@ export const FullKhatmaPanel: React.FC<FullKhatmaPanelProps> = ({
   const handleTogglePlay = async () => {
     if (isPlayingKhatma) {
       audioEngine.pause();
+      const cur = khatmaService.getState();
+      toast(`حُفظ مكان وقوفك: سورة ${surahName(cur.surahNumber)} — الآية ${cur.ayahNumber} لتكمل منها لاحقاً.`);
       return;
     }
     await audioEngine.playKhatma(khatma.surahNumber, khatma.ayahNumber);

@@ -733,6 +733,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               onClick={() => {
                 if (audioSnap.isKhatmaMode && audioSnap.isPlaying) {
                   audioEngine.pause();
+                  const cur = khatmaService.getState();
+                  toast(`حُفظ مكان وقوفك: سورة ${surahName(cur.surahNumber)} — الآية ${cur.ayahNumber} لتكمل منها لاحقاً.`);
                 } else {
                   void audioEngine.playKhatma(khatma.surahNumber, khatma.ayahNumber);
                 }

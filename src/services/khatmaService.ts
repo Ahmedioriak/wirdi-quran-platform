@@ -200,12 +200,16 @@ class FullKhatmaService {
   }
 
   public async hydrateFromDb(): Promise<FullKhatmaState> {
-    const local = readSync();
+    const localBefore = readSync();
+    if (localBefore.updatedAt > this.state.updatedAt) {
+      this.state = localBefore;
+    }
     try {
       const fromDb = await getKV<Partial<FullKhatmaState>>(KV_KHATMA_KEY);
       if (fromDb) {
         const normalizedDb = normalizeKhatmaState(fromDb);
-        if (normalizedDb.updatedAt >= local.updatedAt) {
+        // Only apply DB state if it is strictly newer than our live in-memory/localStorage state
+        if (normalizedDb.updatedAt > this.state.updatedAt) {
           this.state = normalizedDb;
           writeSync(this.state);
           this.emit();
@@ -215,7 +219,8 @@ class FullKhatmaService {
     } catch {
       // Fallback to localStorage
     }
-    this.state = local;
+    // Keep localStorage mirrored if memory is newer than DB
+    writeSync(this.state);
     this.emit();
     return this.getState();
   }

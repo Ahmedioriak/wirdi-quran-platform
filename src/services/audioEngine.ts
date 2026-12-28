@@ -248,6 +248,8 @@ class SmartQuranAudioEngine {
       window.addEventListener('online', this.handleOnline);
       window.addEventListener('offline', this.handleOffline);
       window.addEventListener('beforeunload', this.handleBeforeUnload);
+      window.addEventListener('pagehide', this.handleBeforeUnload);
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
       void probeLocalAlafasyManifest(true).then((m) => {
         if (m && m.surahCount > 0) {
           this.state = { ...this.state, localLibraryReady: true };
@@ -803,10 +805,20 @@ class SmartQuranAudioEngine {
 
     khatmaService.savePosition(surahInfo.number, safeAyah, { reciterId: this.state.reciter.id });
 
-    // If reciter has local disk library (Mishary 114/114) or QDC surah timestamps, play gapless full Surah starting at exact ayah
+    // Verify that we actually have per-ayah timestamps (local Mishary disk library OR QDC API)
+    // so every single ayah is tracked and saved accurately. If timestamps are unavailable,
+    // automatically use the EveryAyah verse-by-verse queue so ayah saving NEVER gets stuck!
     await probeLocalAlafasyManifest();
-    const hasLocalSurah = isSurahInDiskLibrary(this.state.reciter.id, surahInfo.number);
-    if (hasLocalSurah || this.state.reciter.qdcRecitationId !== null) {
+    let canUseFullSurahWithTimestamps = false;
+    if (isSurahInDiskLibrary(this.state.reciter.id, surahInfo.number)) {
+      const localTs = await getLocalAlafasySurahTimestamps(surahInfo.number);
+      canUseFullSurahWithTimestamps = Boolean(localTs && localTs.length > 0);
+    } else if (this.state.reciter.qdcRecitationId !== null) {
+      const meta = await getChapterAudioMeta(this.state.reciter.id, surahInfo.number);
+      canUseFullSurahWithTimestamps = Boolean(meta && meta.timestamps.length > 0);
+    }
+
+    if (canUseFullSurahWithTimestamps) {
       await this.playSurah(surahInfo.number, {
         startAyah: safeAyah,
         mode: 'continuous',
@@ -1625,13 +1637,16 @@ class SmartQuranAudioEngine {
 
   private handleLoadedMetadata = () => {
     if (!this.audio) return;
+    let appliedSec = this.audio.currentTime || 0;
     if (this.resumeSeekTargetSec !== null && this.resumeSeekTargetSec > 0) {
       const safeTarget = Math.min(this.resumeSeekTargetSec, Math.max(0, (this.audio.duration || 0) - 0.5));
       this.audio.currentTime = safeTarget;
+      appliedSec = safeTarget;
       this.resumeSeekTargetSec = null;
     }
     this.state = {
       ...this.state,
+      currentTimeSec: appliedSec,
       durationSec: Number.isFinite(this.audio.duration) ? this.audio.duration : 0,
     };
     this.emit();
@@ -1639,6 +1654,8 @@ class SmartQuranAudioEngine {
 
   private handleTimeUpdate = () => {
     if (!this.audio) return;
+    // Never overwrite the active ayah or saved Khatma position while waiting for an initial seek target to apply!
+    if (this.resumeSeekTargetSec !== null || this.audio.seeking) return;
     const now = Date.now();
     let deltaListen = 0;
     if (this.state.isPlaying && this.lastTickAt > 0) {
@@ -1919,8 +1936,14 @@ class SmartQuranAudioEngine {
   private handlePause = () => {
     if (this.pausedForNarration) return;
     this.state = { ...this.state, isPlaying: false, status: 'paused' };
+    if (this.state.isKhatmaMode) {
+      khatmaService.savePosition(this.state.surahNumber, this.state.ayahNumber, {
+        reciterId: this.state.reciter.id,
+      });
+    }
     this.emit();
     this.updateMediaSession();
+    this.persistState(true);
     void this.flushRealListeningLog(3);
   };
 
@@ -1982,6 +2005,12 @@ class SmartQuranAudioEngine {
       this.state = { ...this.state, status: 'reconnecting', errorMessage: 'عادت الشبكة — جارٍ استكمال التلاوة...' };
       this.emit();
       void this.resume();
+    }
+  };
+
+  private handleVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      this.handleBeforeUnload();
     }
   };
 
