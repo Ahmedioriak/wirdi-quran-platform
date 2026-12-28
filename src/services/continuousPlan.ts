@@ -259,7 +259,25 @@ export function createDefaultContinuousPlan(now = new Date()): ContinuousPlanCon
 export function computeActiveDayIndex(plan: ContinuousPlanConfig, todayKey: string): number {
   const completedDays = Math.max(0, Math.trunc(plan.completedDaysCount ?? 0));
   const finishedToday = Boolean(plan.lastCompletedCalendarKey && plan.lastCompletedCalendarKey === todayKey);
-  const baseDay = finishedToday ? Math.max(0, completedDays - 1) : completedDays;
+  let baseDay = finishedToday ? Math.max(0, completedDays - 1) : completedDays;
+
+  if (!finishedToday && plan.completedHalfHizbs && plan.completedHalfHizbs.length > 0) {
+    const span = plan.dailyHalfHizbs || 1;
+    const priorJourneyDays = new Set<number>();
+    for (const e of plan.completedHalfHizbs) {
+      if (e.source === 'manual' || e.completedOnDayKey < todayKey) {
+        const jDay =
+          typeof e.completedOnJourneyDay === 'number'
+            ? Math.max(0, Math.trunc(e.completedOnJourneyDay))
+            : Math.floor((Math.max(1, Math.trunc(e.halfHizbNumber)) - 1) / span);
+        priorJourneyDays.add(jDay);
+      }
+    }
+    if (priorJourneyDays.size > baseDay) {
+      baseDay = priorJourneyDays.size;
+    }
+  }
+
   return Math.max(0, baseDay + (plan.manualDayOffset ?? 0));
 }
 
@@ -355,6 +373,8 @@ function getLedgerDueReviewsForDay(
   allEntries: CompletedHalfHizbEntry[],
   todayKey: string,
   dayIndex: number,
+  currentSpan: DailyHalfHizbSpan = 1,
+  isMidDayUpgrade = false,
 ): DueReviewSegment[] {
   const stageMap: Array<{ offset: number; dayNumber: 2 | 4 | 7 | 14 | 30; label: string }> = [
     { offset: 1, dayNumber: 2, label: 'مراجعة اليوم الثاني' },
@@ -364,14 +384,23 @@ function getLedgerDueReviewsForDay(
     { offset: 29, dayNumber: 30, label: 'مراجعة اليوم الثلاثين (الاستماع 7/7)' },
   ];
 
+  // Exclude half-hizbs completed earlier today while still finishing an upgraded mid-day pace (e.g., 5p -> Juz 20p)
+  const eligible = isMidDayUpgrade
+    ? allEntries.filter((e) => e.completedOnDayKey < todayKey)
+    : allEntries;
+
+  const resolveEntryJourneyDay = (e: CompletedHalfHizbEntry): number => {
+    if (typeof e.completedOnJourneyDay === 'number') return e.completedOnJourneyDay;
+    const calDiff = diffDaysBetweenKeys(e.completedOnDayKey, todayKey);
+    if (calDiff > 0) return Math.max(0, dayIndex - calDiff);
+    // Manual ledger entries marked today represent previously completed segments in sequence
+    return Math.floor((e.halfHizbNumber - 1) / currentSpan);
+  };
+
   const out: DueReviewSegment[] = [];
   for (const st of stageMap) {
-    const matching = allEntries
-      .filter((e) =>
-        typeof e.completedOnJourneyDay === 'number'
-          ? dayIndex - e.completedOnJourneyDay === st.offset
-          : diffDaysBetweenKeys(e.completedOnDayKey, todayKey) === st.offset,
-      )
+    const matching = eligible
+      .filter((e) => dayIndex - resolveEntryJourneyDay(e) === st.offset)
       .map((e) => e.halfHizbNumber)
       .sort((a, b) => a - b);
     if (matching.length === 0) continue;
@@ -701,7 +730,7 @@ export function buildContinuousSchedule(params: {
       ? params.reciterMinPerHalfHizb
       : unitOption.estimatedMinPerListen / span;
 
-  const dayIndex = computeActiveDayIndex(plan, todayKey);
+  let dayIndex = computeActiveDayIndex(plan, todayKey);
 
   const ledger = reconcileProgressLedger(plan.completedHalfHizbs, todayKey);
 
@@ -722,6 +751,7 @@ export function buildContinuousSchedule(params: {
           (e) => e.khatmaCycle === ledger.currentKhatmaCycle && e.halfHizbNumber === hh && e.source === 'manual',
         ),
       );
+    let isMidDayUpgrade = false;
 
     if (
       remainingTodaySpan === 0 &&
@@ -737,16 +767,31 @@ export function buildContinuousSchedule(params: {
       continuationNoticeAr = `أكملت ${doneTodayCount} ${doneTodayCount === 1 ? 'نصف حزب' : doneTodayCount === 2 ? 'نصفي حزب' : 'أنصاف أحزاب'} اليوم — غداً تكمل تلقائياً من نصف حزب ${ledger.nextHalfHizb}.`;
     } else if (doneTodayCount > 0 && remainingTodaySpan > 0) {
       // Seamless mid-day continuation! E.g. completed 1 half-hizb (5p) -> switched to Juz (4) -> remaining 3 half-hizbs (15p)!
+      isMidDayUpgrade = true;
       const clampedSpan = Math.min(remainingTodaySpan, TOTAL_HALF_HIZBS - ledger.nextHalfHizb + 1) as DailyHalfHizbSpan;
       todaySegment = getHalfHizbRangeMeta(ledger.nextHalfHizb, Math.max(1, clampedSpan) as DailyHalfHizbSpan);
       continuationNoticeAr = `أكملت اليوم ${doneTodayCount} ${doneTodayCount === 1 ? 'نصف حزب' : doneTodayCount === 2 ? 'نصفي حزب' : 'أنصاف أحزاب'} — تكمل الآن الباقي (${todaySegment.spanHalfHizbs} ${todaySegment.spanHalfHizbs === 1 ? 'نصف حزب' : todaySegment.spanHalfHizbs === 2 ? 'نصفي حزب' : 'أنصاف أحزاب'} • ص ${todaySegment.startPage}–${todaySegment.endPage}) لإتمام ${unitOption.labelAr}.`;
     } else {
       // Fresh day OR manual ledger advance: continue right from the exact next uncompleted half-hizb!
-      const clampedSpan = Math.min(span, TOTAL_HALF_HIZBS - ledger.nextHalfHizb + 1) as DailyHalfHizbSpan;
-      todaySegment = getHalfHizbRangeMeta(ledger.nextHalfHizb, Math.max(1, clampedSpan) as DailyHalfHizbSpan);
+      const shiftedStart =
+        ((((ledger.nextHalfHizb - 1 + (plan.manualDayOffset ?? 0) * span) % TOTAL_HALF_HIZBS) + TOTAL_HALF_HIZBS) %
+          TOTAL_HALF_HIZBS) +
+        1;
+      const clampedSpan = Math.min(span, TOTAL_HALF_HIZBS - shiftedStart + 1) as DailyHalfHizbSpan;
+      todaySegment = getHalfHizbRangeMeta(shiftedStart, Math.max(1, clampedSpan) as DailyHalfHizbSpan);
     }
 
-    todayDueReviews = getLedgerDueReviewsForDay(ledger.allEntries, todayKey, dayIndex);
+    todayDueReviews = getLedgerDueReviewsForDay(
+      ledger.allEntries,
+      todayKey,
+      dayIndex,
+      span,
+      isMidDayUpgrade,
+    );
+    // Guarantee Day 2+ spaced reviews never disappear even if entries were skipped or offset via arrows
+    if (todayDueReviews.length === 0 && !isMidDayUpgrade && dayIndex >= 1) {
+      todayDueReviews = getDueReviewSegmentsForDay(dayIndex, span, plan.startingHalfHizb);
+    }
   } else {
     const segInfo = getSegmentForDayIndex(dayIndex, span, plan.startingHalfHizb);
     todaySegment = segInfo.segment;
@@ -1287,9 +1332,10 @@ export function applyTaskCompletionToPlan(
       activeDayIndex,
     );
     if (plan.lastCompletedCalendarKey !== todayKey) {
+      const baseDayBeforeOffset = Math.max(0, activeDayIndex - (plan.manualDayOffset ?? 0));
       nextPlan = {
         ...nextPlan,
-        completedDaysCount: Math.max(0, Math.trunc(plan.completedDaysCount ?? 0)) + 1,
+        completedDaysCount: Math.max(Math.max(0, Math.trunc(plan.completedDaysCount ?? 0)), baseDayBeforeOffset) + 1,
         lastCompletedCalendarKey: todayKey,
         activeDayStartedOnKey: todayKey,
       };
@@ -1314,12 +1360,14 @@ export async function toggleHalfHizbInLedger(
       (e) => !(e.khatmaCycle === ledger.currentKhatmaCycle && e.halfHizbNumber === halfHizbNumber),
     );
   } else {
+    const span = plan.dailyHalfHizbs || 1;
     nextEntries = [
       ...ledger.allEntries,
       {
         halfHizbNumber,
         khatmaCycle: ledger.currentKhatmaCycle,
         completedOnDayKey: todayKey,
+        completedOnJourneyDay: Math.floor((halfHizbNumber - 1) / span),
         completedAt: now.getTime(),
         source: 'manual',
       },
@@ -1329,6 +1377,7 @@ export async function toggleHalfHizbInLedger(
   const updated: ContinuousPlanConfig = {
     ...plan,
     completedHalfHizbs: reconciled.allEntries,
+    lastCompletedCalendarKey: exists ? plan.lastCompletedCalendarKey : null,
     updatedAt: now.getTime(),
   };
   await saveContinuousPlan(updated);
@@ -1719,9 +1768,10 @@ export async function commitCompletedDayIfAllDone(
     now,
     schedule.dayIndex,
   );
+  const baseDayBeforeOffset = Math.max(0, schedule.dayIndex - (plan.manualDayOffset ?? 0));
   updated = {
     ...updated,
-    completedDaysCount: Math.max(0, Math.trunc(plan.completedDaysCount ?? 0)) + 1,
+    completedDaysCount: Math.max(Math.max(0, Math.trunc(plan.completedDaysCount ?? 0)), baseDayBeforeOffset) + 1,
     lastCompletedCalendarKey: todayKey,
     activeDayStartedOnKey: todayKey,
   };

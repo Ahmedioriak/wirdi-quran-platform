@@ -833,4 +833,40 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     const ttsUrl = buildGoogleTtsUrl('تفسير الآية 1', 'ar', 'ar-XA-Wavenet-B');
     expect(ttsUrl).toMatch(/^\/api\/tts\?lang=ar&voice=ar-XA-Wavenet-B&q=/);
   });
+
+  it('always schedules spaced repetition review lessons on Day 2, Day 4, Day 7, and Day 30 even after manual ledger ticks', () => {
+    const today = new Date(2026, 11, 28, 21, 30, 0);
+    const todayKey = getDayKey(today);
+
+    // Manual tick of ن1 in Progress Ledger -> Day 2 (ن2) MUST include Day-2 review of ن1!
+    const day2Manual: ContinuousPlanConfig = {
+      ...createDefaultContinuousPlan(today),
+      completedHalfHizbs: [
+        { halfHizbNumber: 1, khatmaCycle: 1, completedOnDayKey: todayKey, completedAt: today.getTime(), source: 'manual' },
+      ],
+    };
+    const sched2 = buildContinuousSchedule({ plan: day2Manual, cards: [], logs: [], liveSessionListenSec: 0, now: today });
+    expect(sched2.todaySegment.startHalfHizb).toBe(2);
+    expect(sched2.todayDueReviews.map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([[1, 2]]);
+    expect(sched2.dailySlotTasks.some((t) => t.title.includes('مراجعة اليوم الثاني') && t.startHalfHizb === 1)).toBe(true);
+
+    // Manual tick of ن1..ن6 -> Day 7 (ن7) MUST include Day 2 (ن6), Day 4 (ن4), and Day 7 (ن1) reviews!
+    const day7Manual: ContinuousPlanConfig = {
+      ...createDefaultContinuousPlan(today),
+      completedHalfHizbs: [1, 2, 3, 4, 5, 6].map((hh) => ({
+        halfHizbNumber: hh,
+        khatmaCycle: 1,
+        completedOnDayKey: todayKey,
+        completedAt: today.getTime(),
+        source: 'manual' as const,
+      })),
+    };
+    const sched7 = buildContinuousSchedule({ plan: day7Manual, cards: [], logs: [], liveSessionListenSec: 0, now: today });
+    expect(sched7.todaySegment.startHalfHizb).toBe(7);
+    expect(sched7.todayDueReviews.map((r) => [r.segment.startHalfHizb, r.stageDayNumber])).toEqual([
+      [6, 2],
+      [4, 4],
+      [1, 7],
+    ]);
+  });
 });
