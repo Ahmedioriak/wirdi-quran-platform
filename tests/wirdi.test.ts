@@ -1072,5 +1072,28 @@ describe('Seamless Pace-Switching Continuation, Progress Ledger & Per-Reciter Sp
     const afterHint = aligner2.revealNextHint();
     expect(afterHint.statuses[3]).toBe('hinted');
     expect(afterHint.cursor).toBe(4);
+
+    // 4) Smart page-wide auto-anchor: user starts reciting from Ayah 4 (middle of page!) -> auto-detects Ayah 4 and reveals from there!
+    const fatihaTargets = buildRecitationTargets([
+      { verseKey: '1:1', surahNumber: 1, ayahNumber: 1, pageNumber: 1, textUthmani: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ' },
+      { verseKey: '1:2', surahNumber: 1, ayahNumber: 2, pageNumber: 1, textUthmani: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَـٰلَمِينَ' },
+      { verseKey: '1:4', surahNumber: 1, ayahNumber: 4, pageNumber: 1, textUthmani: 'مَـٰلِكِ يَوْمِ ٱلدِّينِ' },
+      { verseKey: '1:5', surahNumber: 1, ayahNumber: 5, pageNumber: 1, textUthmani: 'إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ' },
+    ]);
+    const freeStart = new RecitationSessionAligner(fatihaTargets);
+    const anchored = freeStart.ingestSpokenAlternatives(['ملك يوم الدين', 'مالك يوم الدين'], true);
+    expect(anchored.hasAnchored).toBe(true);
+    // Ayahs 1:1 & 1:2 stay hidden (not yet recited!), Ayah 1:4 words (indices 8, 9, 10) are revealed!
+    expect(anchored.statuses[0]).toBe('hidden');
+    expect(anchored.statuses[8]).toBe('correct');
+    expect(anchored.statuses[9]).toBe('correct');
+    expect(anchored.statuses[10]).toBe('correct');
+    expect(anchored.activeVerseKey).toBe('1:5');
+
+    // Continuing seamlessly into Ayah 1:5 reveals every word after it!
+    const nextVerse = freeStart.ingestSpokenText('إياك نعبد وإياك نستعين', true);
+    expect(nextVerse.completed).toBe(true);
+    expect(nextVerse.statuses[11]).toBe('correct');
+    expect(nextVerse.statuses[14]).toBe('correct');
   });
 });

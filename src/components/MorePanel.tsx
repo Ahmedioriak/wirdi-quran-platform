@@ -92,6 +92,7 @@ interface MorePanelProps {
   refreshSignal: number;
   onPlanMutated: () => void;
   onOpenMushafPage: (page: number) => void;
+  onOpenInlineVoiceRecitation: () => void;
   currentPage: number;
   reminder: ReminderConfig;
   onUpdateReminder: (next: ReminderConfig) => void;
@@ -110,6 +111,7 @@ export const MorePanel: React.FC<MorePanelProps> = ({
   refreshSignal,
   onPlanMutated,
   onOpenMushafPage,
+  onOpenInlineVoiceRecitation,
   currentPage,
   reminder,
   onUpdateReminder,
@@ -206,10 +208,10 @@ export const MorePanel: React.FC<MorePanelProps> = ({
             () => onNavigate('full_khatma'),
           )}
           {row(
-            'التسميع الصوتي الذكي (كلمة بكلمة)',
-            'اقرأ بصوتك فيتعرّف على الكلمات القرآنية ويُظهرها كلمة بكلمة (تعرّف فوري + ذكاء ترتيل AI)',
+            'التسميع الصوتي الذكي في المصحف',
+            'يُخفي الآيات في نفس صفحة المصحف ويتعرّف على أي آية تقرؤها ليُظهرها كلمة بكلمة',
             <ScanText className="size-5" />,
-            () => onNavigate('smart_recitation'),
+            onOpenInlineVoiceRecitation,
           )}
           {row(
             'قسم الحفظ والترديد خلف القارئ',

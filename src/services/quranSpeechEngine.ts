@@ -4,18 +4,26 @@ export type SpeechEngineMode = 'instant' | 'tarteel_ai';
 export type SpeechEngineState = 'idle' | 'loading_model' | 'listening' | 'processing' | 'error';
 
 export interface SpeechRecognitionCallbacks {
-  onTranscript: (text: string, isFinal: boolean) => void;
+  onTranscript: (text: string, isFinal: boolean, alternatives?: string[]) => void;
   onStateChange: (state: SpeechEngineState, message?: string) => void;
   onModelProgress?: (percent: number, message?: string) => void;
   onAudioLevel?: (level01: number) => void;
 }
 
+interface BrowserSpeechRecognitionAlternative {
+  transcript: string;
+  confidence: number;
+}
+
+interface BrowserSpeechRecognitionResult {
+  isFinal: boolean;
+  length: number;
+  [index: number]: BrowserSpeechRecognitionAlternative;
+}
+
 interface BrowserSpeechRecognitionEvent {
   resultIndex: number;
-  results: ArrayLike<{
-    isFinal: boolean;
-    0: { transcript: string; confidence: number };
-  }>;
+  results: ArrayLike<BrowserSpeechRecognitionResult>;
 }
 
 interface BrowserSpeechRecognition {
@@ -88,13 +96,11 @@ export class QuranSpeechEngine {
   // Web Speech API state
   private recognition: BrowserSpeechRecognition | null = null;
   private lastEmittedFinalIndex = 0;
-  private lastInterimSent = '';
+  private lastInterimWords: string[] = [];
 
-  // Microphone + AudioContext + Live Level Meter
+  // Microphone + AudioContext for Tarteel AI 16kHz PCM capture
   private mediaStream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
-  private analyser: AnalyserNode | null = null;
-  private levelRafId: number | null = null;
   private processorNode: ScriptProcessorNode | null = null;
 
   // Tarteel AI Web Worker + Rolling VAD PCM buffer
@@ -206,46 +212,68 @@ export class QuranSpeechEngine {
   private async startInstantWebSpeech(cb: SpeechRecognitionCallbacks) {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      cb.onStateChange('error', 'متصفحك لا يدعم التعرّف الفوري — استخدم محرك «ذكاء ترتيل القرآني (AI)».');
+      cb.onStateChange('error', 'متصفحك لا يدعم التعرّف الفوري — بدّل إلى محرك «ذكاء ترتيل (AI)».');
       this.active = false;
       return;
     }
 
-    // Start lightweight mic volume visualizer (non-fatal if device shares mic exclusively)
-    void this.startMicMeterOnly(cb);
+    // IMPORTANT: Do NOT open getUserMedia() simultaneously with SpeechRecognition!
+    // iOS Safari, Android Chrome, and many Windows mic drivers enforce exclusive mic access
+    // and silently kill SpeechRecognition if getUserMedia grabs the mic at the same time.
 
     const rec = new Ctor();
     rec.lang = 'ar-SA';
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 3;
     this.lastEmittedFinalIndex = 0;
-    this.lastInterimSent = '';
+    this.lastInterimWords = [];
 
     rec.onstart = () => {
       if (this.active) {
-        cb.onStateChange('listening', 'يستمع لتلاوتك مباشرة — اقرأ الآن');
+        cb.onStateChange('listening', 'الميكروفون يعمل — اقرأ أي آية من الصفحة لتظهر كلمة بكلمة');
       }
     };
 
     rec.onresult = (ev) => {
       if (!this.active) return;
 
-      // 1) Process newly finalized segments first
       for (let i = Math.max(ev.resultIndex, this.lastEmittedFinalIndex); i < ev.results.length; i++) {
         const res = ev.results[i];
-        const text = res[0]?.transcript?.trim() ?? '';
+        const alts: string[] = [];
+        for (let k = 0; k < (res.length || 1); k++) {
+          const t = res[k]?.transcript?.trim();
+          if (t && !alts.includes(t)) alts.push(t);
+        }
+        const primaryText = alts[0] ?? '';
+        if (!primaryText) continue;
+
         if (res.isFinal) {
           this.lastEmittedFinalIndex = i + 1;
-          this.lastInterimSent = '';
-          if (text) cb.onTranscript(text, true);
-        } else if (text && text !== this.lastInterimSent) {
-          // Stream ONLY the newly spoken suffix of interim speech for instant word-by-word reveal!
-          const delta = text.startsWith(this.lastInterimSent)
-            ? text.slice(this.lastInterimSent.length).trim()
-            : text;
-          this.lastInterimSent = text;
-          if (delta) cb.onTranscript(delta, false);
+          this.lastInterimWords = [];
+          cb.onTranscript(primaryText, true, alts);
+        } else {
+          // Whole-word prefix diff (NEVER character slice!) so Chrome's mid-word completions
+          // like "الل" -> "الله" always emit the full completed word "الله"!
+          const currWords = primaryText.split(/\s+/).filter(Boolean);
+          let common = 0;
+          while (
+            common < this.lastInterimWords.length &&
+            common < currWords.length &&
+            this.lastInterimWords[common] === currWords[common]
+          ) {
+            common += 1;
+          }
+          const deltaWords = currWords.slice(common);
+          this.lastInterimWords = currWords;
+          if (deltaWords.length > 0) {
+            const deltaStr = deltaWords.join(' ');
+            const altDeltas = alts.map((a) => {
+              const w = a.split(/\s+/).filter(Boolean);
+              return w.slice(Math.min(common, Math.max(0, w.length - 1))).join(' ');
+            });
+            cb.onTranscript(deltaStr, false, altDeltas);
+          }
         }
       }
     };
@@ -255,10 +283,14 @@ export class QuranSpeechEngine {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         this.active = false;
         cb.onStateChange('error', 'يرجى السماح بالوصول إلى الميكروفون من إعدادات المتصفح لبدء التسميع.');
+      } else if (ev.error === 'audio-capture') {
+        this.active = false;
+        cb.onStateChange('error', 'لم يتم العثور على ميكروفون متاح — تأكد من توصيل الميكروفون أو إغلاق التطبيقات الأخرى.');
       } else if (ev.error === 'no-speech' || ev.error === 'aborted') {
         // Harmless silence timeout; onend will auto-restart seamlessly
       } else if (ev.error === 'network') {
-        cb.onStateChange('error', 'انقطع اتصال خدمة التعرف الفوري — يمكنك التبديل إلى «ذكاء ترتيل القرآني المحلي».');
+        this.active = false;
+        cb.onStateChange('error', 'انقطع اتصال خدمة التعرف الفوري — اضغط على «AI ترتيل» للعمل محلياً دون إنترنت.');
       }
     };
 
@@ -266,7 +298,7 @@ export class QuranSpeechEngine {
       if (!this.active) return;
       // Seamless auto-restart on Chrome/Safari 60s utterance cap
       this.lastEmittedFinalIndex = 0;
-      this.lastInterimSent = '';
+      this.lastInterimWords = [];
       setTimeout(() => {
         if (!this.active || this.recognition !== rec) return;
         try {
@@ -274,7 +306,7 @@ export class QuranSpeechEngine {
         } catch {
           // Ignore double-start race
         }
-      }, 120);
+      }, 150);
     };
 
     this.recognition = rec;
@@ -283,44 +315,6 @@ export class QuranSpeechEngine {
     } catch (err) {
       this.active = false;
       cb.onStateChange('error', err instanceof Error ? err.message : 'تعذر بدء التعرف الصوتي.');
-    }
-  }
-
-  private async startMicMeterOnly(cb: SpeechRecognitionCallbacks) {
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!this.active) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      this.mediaStream = stream;
-      const AudioCtxCtor =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtxCtor();
-      this.audioCtx = ctx;
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      src.connect(analyser);
-      this.analyser = analyser;
-
-      const bins = new Uint8Array(analyser.frequencyBinCount);
-      const loop = () => {
-        if (!this.active || !this.analyser) return;
-        this.analyser.getByteTimeDomainData(bins);
-        let sumSq = 0;
-        for (let i = 0; i < bins.length; i++) {
-          const v = (bins[i] - 128) / 128;
-          sumSq += v * v;
-        }
-        const rms = Math.sqrt(sumSq / bins.length);
-        cb.onAudioLevel?.(Math.min(1, rms * 4.5));
-        this.levelRafId = requestAnimationFrame(loop);
-      };
-      this.levelRafId = requestAnimationFrame(loop);
-    } catch {
-      // Visualizer is optional in instant mode
     }
   }
 
@@ -454,10 +448,6 @@ export class QuranSpeechEngine {
 
   public stop() {
     this.active = false;
-    if (this.levelRafId !== null) {
-      cancelAnimationFrame(this.levelRafId);
-      this.levelRafId = null;
-    }
     if (this.recognition) {
       const r = this.recognition;
       this.recognition = null;
@@ -481,7 +471,6 @@ export class QuranSpeechEngine {
       void this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
     }
-    this.analyser = null;
     if (this.mediaStream) {
       this.mediaStream.getTracks().forEach((t) => t.stop());
       this.mediaStream = null;

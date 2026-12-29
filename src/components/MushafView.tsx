@@ -7,21 +7,28 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Cpu,
   Eye,
   EyeOff,
   ImageDown,
+  Lightbulb,
   ListStart,
+  Loader,
   Maximize2,
   Mic,
+  MicOff,
   Minimize2,
   Play,
   Repeat,
+  RotateCcw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Volume2,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { db, type BookmarkRecord, type MushafPageRecord, type MushafWord } from '../db/wirdiDb';
 import {
@@ -34,6 +41,18 @@ import {
 import { ensureQcfPageFont, getMushafPage, getQcfFontFamily } from '../services/quranApi';
 import { getAyahTafsirMuyassar, type TafsirEntry } from '../services/tafsirService';
 import { khatmaService } from '../services/khatmaService';
+import { audioEngine } from '../services/audioEngine';
+import {
+  buildRecitationTargets,
+  RecitationSessionAligner,
+  type AlignmentSnapshot,
+} from '../services/quranRecitationMatcher';
+import {
+  isWebSpeechSupported,
+  QuranSpeechEngine,
+  type SpeechEngineMode,
+  type SpeechEngineState,
+} from '../services/quranSpeechEngine';
 import { shareOrDownloadAyahCard } from '../services/ayahCardGenerator';
 import { arabicError, surahName } from '../lib/format';
 import { MushafIndexSheet } from './MushafIndexSheet';
@@ -60,7 +79,8 @@ interface MushafViewProps {
   onPlayPageFrom: (page: number, verseKey?: string) => void;
   onOpenQuickReview: (page: number) => void;
   onOpenVerifyPage: (page: number) => void;
-  onOpenSmartRecitation?: (page: number) => void;
+  /** Incrementing signal from Home/More to open inline live voice recitation directly on this Mushaf page */
+  voiceReciteTrigger?: number;
   themeMode: ThemeMode;
   onChangeTheme: (theme: ThemeMode) => void;
   onOpenSearch: () => void;
@@ -97,7 +117,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
   onPlayPageFrom,
   onOpenQuickReview,
   onOpenVerifyPage,
-  onOpenSmartRecitation,
+  voiceReciteTrigger = 0,
   themeMode,
   onChangeTheme,
   onOpenSearch,
@@ -127,6 +147,172 @@ export const MushafView: React.FC<MushafViewProps> = ({
   const bodyContainerRef = useRef<HTMLDivElement | null>(null);
   const [bodyBox, setBodyBox] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
 
+  // Inline Live Word-by-Word Voice Recitation right on the 15-line Madani Mushaf page!
+  const [voiceReciteOpen, setVoiceReciteOpen] = useState(false);
+  const [voiceEngineMode, setVoiceEngineMode] = useState<SpeechEngineMode>(() =>
+    isWebSpeechSupported() ? 'instant' : 'tarteel_ai',
+  );
+  const [voiceState, setVoiceState] = useState<SpeechEngineState>('idle');
+  const [voiceStatusMsg, setVoiceStatusMsg] = useState<string>('اقرأ أي آية من الصفحة لتظهر الكلمات معك تلقائياً.');
+  const [voiceHeardText, setVoiceHeardText] = useState<string>('');
+  const [voiceModelPct, setVoiceModelPct] = useState<number>(0);
+  const speechEngineRef = useRef<QuranSpeechEngine | null>(null);
+  const voiceAlignerRef = useRef<RecitationSessionAligner>(new RecitationSessionAligner([]));
+  const [voiceAlignSnap, setVoiceAlignSnap] = useState<AlignmentSnapshot>(() => voiceAlignerRef.current.getSnapshot());
+  const voiceAutoTurnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledTriggerRef = useRef<number>(0);
+
+  // Initialize & dispose speech engine cleanly
+  useEffect(() => {
+    const engine = new QuranSpeechEngine();
+    speechEngineRef.current = engine;
+    return () => {
+      if (voiceAutoTurnTimerRef.current) clearTimeout(voiceAutoTurnTimerRef.current);
+      engine.dispose();
+      speechEngineRef.current = null;
+    };
+  }, []);
+
+  // Build exact word-index lookup map for the current Mushaf page whenever pageData loads
+  const voiceWordIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!pageData?.verses?.length) {
+      voiceAlignerRef.current = new RecitationSessionAligner([]);
+      return map;
+    }
+    const targets = buildRecitationTargets(pageData.verses);
+    voiceAlignerRef.current = new RecitationSessionAligner(targets);
+    for (const t of targets) {
+      map.set(`${t.verseKey}:${t.positionInVerse}`, t.index);
+    }
+    return map;
+  }, [pageData]);
+
+  useEffect(() => {
+    setVoiceAlignSnap(voiceAlignerRef.current.getSnapshot());
+    setVoiceHeardText('');
+  }, [voiceWordIndexMap]);
+
+  const startVoiceMic = async (modeOverride?: SpeechEngineMode) => {
+    const engine = speechEngineRef.current;
+    if (!engine) return;
+    const chosenMode = modeOverride ?? voiceEngineMode;
+    audioEngine.pause();
+    engine.setMode(chosenMode);
+    await engine.start({
+      onTranscript: (text, isFinal, alts) => {
+        setVoiceHeardText(text);
+        const snap =
+          alts && alts.length > 1
+            ? voiceAlignerRef.current.ingestSpokenAlternatives(alts, isFinal)
+            : voiceAlignerRef.current.ingestSpokenText(text, isFinal);
+        setVoiceAlignSnap(snap);
+        if (snap.completed) {
+          toast(`ما شاء الله! أتممت تسميع صفحة ${pageNumber} بدقة ${snap.accuracyPercent}%.`);
+          if (pageNumber < TOTAL_PAGES) {
+            if (voiceAutoTurnTimerRef.current) clearTimeout(voiceAutoTurnTimerRef.current);
+            voiceAutoTurnTimerRef.current = setTimeout(() => {
+              onChangePage(pageNumber + 1);
+            }, 900);
+          } else {
+            engine.stop();
+            setVoiceState('idle');
+          }
+        }
+      },
+      onStateChange: (st, msg) => {
+        setVoiceState(st);
+        if (msg) setVoiceStatusMsg(msg);
+      },
+      onModelProgress: (pct, msg) => {
+        setVoiceModelPct(pct);
+        if (msg) setVoiceStatusMsg(msg);
+      },
+    });
+  };
+
+  const handleToggleVoiceReciteMode = () => {
+    if (voiceReciteOpen) {
+      speechEngineRef.current?.stop();
+      setVoiceState('idle');
+      setVoiceReciteOpen(false);
+      return;
+    }
+    setSelectedVerseKey(null);
+    voiceAlignerRef.current.reset();
+    setVoiceAlignSnap(voiceAlignerRef.current.getSnapshot());
+    setVoiceHeardText('');
+    setVoiceReciteOpen(true);
+    void startVoiceMic();
+  };
+
+  // Auto-open inline Mushaf voice recitation when triggered from Home / More
+  useEffect(() => {
+    if (voiceReciteTrigger > 0 && voiceReciteTrigger !== handledTriggerRef.current) {
+      handledTriggerRef.current = voiceReciteTrigger;
+      setSelectedVerseKey(null);
+      voiceAlignerRef.current.reset();
+      setVoiceAlignSnap(voiceAlignerRef.current.getSnapshot());
+      setVoiceHeardText('');
+      setVoiceReciteOpen(true);
+      void startVoiceMic();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceReciteTrigger]);
+
+  const handleToggleVoiceMic = () => {
+    const isActive = voiceState === 'listening' || voiceState === 'loading_model' || voiceState === 'processing';
+    if (isActive) {
+      speechEngineRef.current?.stop();
+      setVoiceState('idle');
+      setVoiceStatusMsg('الميكروفون متوقف مؤقتاً — اضغط «ابدأ» للمتابعة من نفس الكلمة.');
+    } else {
+      void startVoiceMic();
+    }
+  };
+
+  const handleSwitchVoiceEngine = () => {
+    const nextMode: SpeechEngineMode = voiceEngineMode === 'instant' ? 'tarteel_ai' : 'instant';
+    setVoiceEngineMode(nextMode);
+    speechEngineRef.current?.stop();
+    setVoiceState('idle');
+    toast(
+      nextMode === 'tarteel_ai'
+        ? 'تم التحويل إلى ذكاء ترتيل القرآني المحلي (Whisper ONNX).'
+        : 'تم التحويل إلى التعرّف الفوري السريع (ar-SA).',
+    );
+    void startVoiceMic(nextMode);
+  };
+
+  const handleVoiceRevealHint = () => {
+    setVoiceAlignSnap(voiceAlignerRef.current.revealNextHint());
+  };
+
+  const handleVoicePlayCurrentAyah = () => {
+    const targets = voiceAlignerRef.current.getTargets();
+    const cur = targets[voiceAlignSnap.cursor] ?? targets[0];
+    if (!cur) return;
+    speechEngineRef.current?.stop();
+    setVoiceState('idle');
+    onPlayAyah(cur.surahNumber, cur.ayahNumber);
+    toast(`تلاوة مساعدة: سورة ${surahName(cur.surahNumber)} — الآية ${cur.ayahNumber}`);
+  };
+
+  const handleVoiceResetPage = () => {
+    voiceAlignerRef.current.reset();
+    setVoiceAlignSnap(voiceAlignerRef.current.getSnapshot());
+    setVoiceHeardText('');
+  };
+
+  const handleVoiceWordTap = (wordIdx: number | undefined) => {
+    if (wordIdx === undefined) return;
+    if (wordIdx === voiceAlignSnap.cursor) {
+      setVoiceAlignSnap(voiceAlignerRef.current.revealNextHint());
+    } else {
+      setVoiceAlignSnap(voiceAlignerRef.current.jumpToWord(wordIdx, false));
+    }
+  };
+
   useEffect(() => {
     if (pageNumber !== prevPageRef.current) {
       setTurnDir(pageNumber > prevPageRef.current ? 'next' : 'prev');
@@ -152,7 +338,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [pageNumber, loading, error, fontMode, focusMode, qcfLoaded, pageData]);
+  }, [pageNumber, loading, error, fontMode, focusMode, qcfLoaded, pageData, voiceReciteOpen]);
 
   const structuralMeta = useMemo(() => getPageStructuralMeta(pageNumber), [pageNumber]);
   // Load page data, QCF V2 font, bookmarks, and page note in parallel
@@ -466,14 +652,13 @@ export const MushafView: React.FC<MushafViewProps> = ({
               </span>
             </span>
           </button>
-          {onOpenSmartRecitation ? (
-            <IconButton
-              label="التسميع الصوتي كلمة بكلمة لهذه الصفحة"
-              onClick={() => onOpenSmartRecitation(pageNumber)}
-            >
-              <Mic className="size-5 text-primary" />
-            </IconButton>
-          ) : null}
+          <IconButton
+            label={voiceReciteOpen ? 'إيقاف التسميع الصوتي في المصحف' : 'التسميع الصوتي كلمة بكلمة في المصحف'}
+            active={voiceReciteOpen}
+            onClick={handleToggleVoiceReciteMode}
+          >
+            <Mic className={cx('size-5', voiceReciteOpen ? 'text-accent-ink animate-pulse' : 'text-primary')} />
+          </IconButton>
           <IconButton
             label={hideTextForRecitation ? 'أظهر النص' : 'أخفِ النص للتسميع'}
             active={hideTextForRecitation}
@@ -490,6 +675,116 @@ export const MushafView: React.FC<MushafViewProps> = ({
           <IconButton label="قراءة بملء الشاشة" onClick={onToggleFocusMode}>
             <Maximize2 className="size-5" />
           </IconButton>
+        </div>
+      ) : null}
+
+      {/* Inline Voice Recitation Control Strip — right inside the Mushaf page, NO separate page! */}
+      {voiceReciteOpen ? (
+        <div
+          role="region"
+          aria-label="التسميع الصوتي المباشر في المصحف"
+          className="on-ground mb-1 shrink-0 rounded-2xl bg-ground px-3 py-2 text-on-ground shadow-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleToggleVoiceMic}
+                className={cx(
+                  'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+                  voiceState === 'listening'
+                    ? 'bg-accent text-on-accent'
+                    : voiceState === 'loading_model' || voiceState === 'processing'
+                      ? 'bg-white/20 text-on-ground'
+                      : 'bg-white/15 text-on-ground hover:bg-white/25',
+                )}
+              >
+                {voiceState === 'loading_model' ? (
+                  <Loader className="size-3.5 animate-spin" />
+                ) : voiceState === 'listening' ? (
+                  <Mic className="size-3.5 animate-pulse" />
+                ) : (
+                  <MicOff className="size-3.5" />
+                )}
+                <span>
+                  {voiceState === 'listening'
+                    ? 'يستمع…'
+                    : voiceState === 'loading_model'
+                      ? `تحميل ${voiceModelPct}%`
+                      : voiceState === 'processing'
+                        ? 'تحليل…'
+                        : 'ابدأ الميكروفون'}
+                </span>
+              </button>
+
+              <span className="tabular text-[11px] text-on-ground-2">
+                {voiceAlignSnap.correctCount + voiceAlignSnap.hintedCount}/{voiceAlignSnap.totalWords}
+                {voiceAlignSnap.hasAnchored && voiceAlignSnap.activeVerseKey
+                  ? ` • آية ${voiceAlignSnap.activeVerseKey.split(':')[1]}`
+                  : ''}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleVoiceRevealHint}
+                disabled={voiceAlignSnap.completed}
+                aria-label="تلميح الكلمة التالية"
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-white/12 px-2.5 text-[11px] font-medium text-on-ground hover:bg-white/20 disabled:opacity-40"
+              >
+                <Lightbulb className="size-3.5 text-accent" />
+                تلميح
+              </button>
+              <button
+                type="button"
+                onClick={handleVoicePlayCurrentAyah}
+                aria-label="اسمع الآية الحالية"
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-white/12 px-2.5 text-[11px] font-medium text-on-ground hover:bg-white/20"
+              >
+                <Volume2 className="size-3.5" />
+                اسمع
+              </button>
+              <button
+                type="button"
+                onClick={handleSwitchVoiceEngine}
+                aria-label="تبديل محرك التعرف الصوتي"
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-white/12 px-2 text-[11px] font-medium text-accent hover:bg-white/20"
+              >
+                {voiceEngineMode === 'tarteel_ai' ? <Cpu className="size-3.5" /> : <Zap className="size-3.5" />}
+                <span>{voiceEngineMode === 'tarteel_ai' ? 'AI ترتيل' : 'فوري'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleVoiceResetPage}
+                aria-label="إعادة إخفاء الصفحة"
+                className="flex size-8 items-center justify-center rounded-full bg-white/10 text-on-ground-2 hover:bg-white/20 hover:text-on-ground"
+              >
+                <RotateCcw className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleVoiceReciteMode}
+                aria-label="إغلاق التسميع الصوتي"
+                className="flex size-8 items-center justify-center rounded-full bg-white/10 text-on-ground-2 hover:bg-white/20 hover:text-on-ground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          <p
+            className={cx(
+              'mt-1 truncate text-[11px]',
+              voiceState === 'error' ? 'font-medium text-accent' : 'text-on-ground-2',
+            )}
+          >
+            {voiceState === 'error'
+              ? voiceStatusMsg
+              : voiceHeardText
+                ? `سُمع: «${voiceHeardText}»`
+                : voiceStatusMsg}
+          </p>
         </div>
       ) : null}
 
@@ -578,14 +873,40 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       const isActiveWord = isActiveVerse && activeWordPosition === item.word.position;
                       const isSelected = selectedVerseKey === item.verseKey;
                       const isEnd = item.word.charTypeName === 'end';
-                      const isBlurred = hideTextForRecitation && !revealedVerses.has(item.verseKey);
+                      const isBlurred = !voiceReciteOpen && hideTextForRecitation && !revealedVerses.has(item.verseKey);
+
+                      const vWordIdx = voiceReciteOpen && !isEnd
+                        ? voiceWordIndexMap.get(`${item.verseKey}:${item.word.position}`)
+                        : undefined;
+                      const vStatus = vWordIdx !== undefined ? voiceAlignSnap.statuses[vWordIdx] : undefined;
+                      const isVoiceHidden = voiceReciteOpen && !isEnd && (vStatus === 'hidden' || vStatus === 'current');
+                      const isVoiceCurrent = voiceReciteOpen && !isEnd && vStatus === 'current' && voiceAlignSnap.hasAnchored;
+                      const isVoiceJustMatched =
+                        voiceReciteOpen && !isEnd && vWordIdx !== undefined && vWordIdx === voiceAlignSnap.lastMatchedWordIndex;
+                      const isVoiceMissed = voiceReciteOpen && !isEnd && vStatus === 'missed';
 
                       return (
                         <span
                           key={`${item.verseKey}-${item.word.id}`}
-                          data-state={isActiveWord ? 'word' : isActiveVerse ? 'verse' : isSelected ? 'selected' : undefined}
-                          onClick={() => handleVerseTap(item.verseKey)}
-                          onPointerDown={() => startLongPress(item.surahNumber, item.ayahNumber, item.verseKey)}
+                          data-state={
+                            isVoiceJustMatched || isActiveWord
+                              ? 'word'
+                              : isActiveVerse
+                                ? 'verse'
+                                : isSelected
+                                  ? 'selected'
+                                  : undefined
+                          }
+                          onClick={() => {
+                            if (voiceReciteOpen) {
+                              handleVoiceWordTap(vWordIdx);
+                            } else {
+                              handleVerseTap(item.verseKey);
+                            }
+                          }}
+                          onPointerDown={() => {
+                            if (!voiceReciteOpen) startLongPress(item.surahNumber, item.ayahNumber, item.verseKey);
+                          }}
                           onPointerUp={cancelLongPress}
                           onPointerLeave={cancelLongPress}
                           onPointerCancel={cancelLongPress}
@@ -598,18 +919,24 @@ export const MushafView: React.FC<MushafViewProps> = ({
                                 onKeyDown: (e: React.KeyboardEvent) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    handleVerseTap(item.verseKey);
+                                    if (!voiceReciteOpen) handleVerseTap(item.verseKey);
                                   }
                                 },
                               }
                             : {})}
                           className={cx(
-                            'ayah-word',
+                            'ayah-word transition-all duration-200',
                             isEnd && bookmarksMap.has(item.verseKey) && 'text-accent-ink',
+                            isEnd && voiceReciteOpen && 'opacity-50',
                             isBlurred && !isEnd && 'blur-[7px]',
+                            isVoiceHidden && 'rounded-md bg-(--paper-line)/40',
+                            isVoiceCurrent && 'border-b-2 border-accent bg-accent-soft/50',
+                            isVoiceMissed && 'text-accent-ink underline decoration-accent decoration-wavy underline-offset-4',
                           )}
                         >
-                          {item.word.codeV2 || item.word.textUthmani}
+                          <span className={cx(isVoiceHidden && 'opacity-0')}>
+                            {item.word.codeV2 || item.word.textUthmani}
+                          </span>
                         </span>
                       );
                     })}
@@ -641,17 +968,49 @@ export const MushafView: React.FC<MushafViewProps> = ({
                       role="button"
                       tabIndex={0}
                       data-state={isActiveVerse ? 'verse' : isSelected ? 'selected' : undefined}
-                      onClick={() => handleVerseTap(v.verseKey)}
+                      onClick={() => {
+                        if (!voiceReciteOpen) handleVerseTap(v.verseKey);
+                      }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleVerseTap(v.verseKey);
+                        if (e.key === 'Enter' && !voiceReciteOpen) handleVerseTap(v.verseKey);
                       }}
                       className="ayah-word"
                     >
-                      <span className={isBlurred ? 'blur-[7px]' : ''}>{v.textUthmani}</span>
+                      {voiceReciteOpen && v.words.length > 0 ? (
+                        v.words
+                          .filter((w) => w.charTypeName !== 'end')
+                          .map((w) => {
+                            const wIdx = voiceWordIndexMap.get(`${v.verseKey}:${w.position}`);
+                            const st = wIdx !== undefined ? voiceAlignSnap.statuses[wIdx] : undefined;
+                            const hidden = st === 'hidden' || st === 'current';
+                            const cur = st === 'current' && voiceAlignSnap.hasAnchored;
+                            const missed = st === 'missed';
+                            return (
+                              <span
+                                key={`${v.verseKey}-${w.id}`}
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  handleVoiceWordTap(wIdx);
+                                }}
+                                className={cx(
+                                  'mx-0.5 inline-block rounded-md px-0.5 transition-all duration-200',
+                                  hidden && 'bg-(--paper-line)/40',
+                                  cur && 'border-b-2 border-accent bg-accent-soft/50',
+                                  missed && 'text-accent-ink underline decoration-accent decoration-wavy',
+                                )}
+                              >
+                                <span className={cx(hidden && 'opacity-0')}>{w.textUthmani}</span>
+                              </span>
+                            );
+                          })
+                      ) : (
+                        <span className={isBlurred ? 'blur-[7px]' : ''}>{v.textUthmani}</span>
+                      )}
                       <span
                         className={cx(
                           'mx-1.5 inline-block text-[0.78em]',
                           bookmarksMap.has(v.verseKey) ? 'text-accent-ink' : 'text-primary-ink',
+                          voiceReciteOpen && 'opacity-50',
                         )}
                       >
                         ﴿{toArabicIndicDigits(v.ayahNumber)}﴾

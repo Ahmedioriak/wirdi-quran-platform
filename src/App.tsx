@@ -124,6 +124,7 @@ export function App() {
     task?: DailySlotTask;
   } | null>(null);
   const [planRefreshSignal, setPlanRefreshSignal] = useState(0);
+  const [voiceReciteTrigger, setVoiceReciteTrigger] = useState(0);
 
   const selectTab = useCallback((tab: MainTabId) => {
     setMainTab(tab);
@@ -638,11 +639,7 @@ export function App() {
                 selectTab('more');
                 setMoreTab('verifier');
               }}
-              onOpenSmartRecitation={(p) => {
-                setCurrentPage(p);
-                selectTab('more');
-                setMoreTab('smart_recitation');
-              }}
+              voiceReciteTrigger={voiceReciteTrigger}
             />
           ) : (
             <Suspense
@@ -675,8 +672,8 @@ export function App() {
                     setMoreTab('hifz_echo');
                   }}
                   onOpenSmartRecitation={() => {
-                    setMainTab('more');
-                    setMoreTab('smart_recitation');
+                    selectTab('mushaf');
+                    setVoiceReciteTrigger((n) => n + 1);
                   }}
                   onResumeFromMemory={handleResumeFromMemory}
                   onRestartFromBeginning={handleRestartFromBeginning}
@@ -718,6 +715,10 @@ export function App() {
                   refreshSignal={planRefreshSignal}
                   onPlanMutated={() => setPlanRefreshSignal((n) => n + 1)}
                   onOpenMushafPage={(p) => openMushafAt(p)}
+                  onOpenInlineVoiceRecitation={() => {
+                    selectTab('mushaf');
+                    setVoiceReciteTrigger((n) => n + 1);
+                  }}
                   currentPage={currentPage}
                   reminder={settings.reminder}
                   onUpdateReminder={(next) => updateSettings((s) => ({ ...s, reminder: next }))}

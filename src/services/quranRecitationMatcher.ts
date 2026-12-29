@@ -44,6 +44,8 @@ export interface AlignmentSnapshot {
   accuracyPercent: number;
   progressPercent: number;
   completed: boolean;
+  hasAnchored: boolean;
+  activeVerseKey: string | null;
   lastMistake: RecitationMistake | null;
   lastMatchedWordIndex: number | null;
 }
@@ -440,6 +442,7 @@ export class RecitationSessionAligner {
   private targets: TargetRecitationWord[];
   private statuses: WordMatchStatus[];
   private cursor = 0;
+  private hasAnchored = false;
   private lastMistake: RecitationMistake | null = null;
   private lastMatchedWordIndex: number | null = null;
   private processedFinalTokensCount = 0;
@@ -466,6 +469,7 @@ export class RecitationSessionAligner {
     const attempted = correctCount + missedCount + hintedCount;
     const accuracyPercent = attempted > 0 ? Math.round((correctCount / attempted) * 100) : 100;
     const progressPercent = totalWords > 0 ? Math.round((this.cursor / totalWords) * 100) : 0;
+    const activeTarget = this.targets[this.cursor] ?? (this.lastMatchedWordIndex !== null ? this.targets[this.lastMatchedWordIndex] : null);
 
     return {
       cursor: this.cursor,
@@ -477,6 +481,8 @@ export class RecitationSessionAligner {
       accuracyPercent,
       progressPercent,
       completed: totalWords > 0 && this.cursor >= totalWords,
+      hasAnchored: this.hasAnchored,
+      activeVerseKey: activeTarget?.verseKey ?? null,
       lastMistake: this.lastMistake,
       lastMatchedWordIndex: this.lastMatchedWordIndex,
     };
@@ -484,6 +490,7 @@ export class RecitationSessionAligner {
 
   public reset() {
     this.cursor = 0;
+    this.hasAnchored = false;
     this.statuses = this.targets.map((_, i) => (i === 0 ? 'current' : 'hidden'));
     this.lastMistake = null;
     this.lastMatchedWordIndex = null;
@@ -493,6 +500,7 @@ export class RecitationSessionAligner {
   /** Reveal just the current word as a hint and move cursor forward */
   public revealNextHint(): AlignmentSnapshot {
     if (this.cursor < this.targets.length) {
+      this.hasAnchored = true;
       this.statuses[this.cursor] = 'hinted';
       this.lastMatchedWordIndex = this.cursor;
       this.cursor += 1;
@@ -504,18 +512,118 @@ export class RecitationSessionAligner {
     return this.getSnapshot();
   }
 
-  /** Jump cursor manually to a specific word index (e.g. start from Ayah 3) */
-  public jumpToWord(wordIndex: number): AlignmentSnapshot {
+  /** Jump cursor manually to a specific word index (e.g. tap any word on Mushaf to start from there) */
+  public jumpToWord(wordIndex: number, revealPrior = false): AlignmentSnapshot {
     const clamped = Math.max(0, Math.min(this.targets.length, Math.trunc(wordIndex)));
     this.cursor = clamped;
-    this.statuses = this.targets.map((_, i) => {
-      if (i < clamped) return 'correct';
+    this.hasAnchored = clamped > 0;
+    this.statuses = this.statuses.map((prev, i) => {
+      if (i < clamped) return revealPrior ? 'correct' : (prev === 'correct' || prev === 'hinted' ? prev : 'hidden');
       if (i === clamped) return 'current';
       return 'hidden';
     });
     this.lastMistake = null;
     this.lastMatchedWordIndex = clamped > 0 ? clamped - 1 : null;
     return this.getSnapshot();
+  }
+
+  /**
+   * Scans the entire Mushaf page to auto-detect which Ayah & Word the user started reciting!
+   * Handles starting anywhere on a page (e.g. Ayah 3 or Ayah 5 instead of Ayah 1):
+   * 1) Prefers a 2-word consecutive match anywhere on the page (highest certainty).
+   * 2) Falls back to a verse-opening word match (positionInVerse === 1) or unique >=4-char exact match.
+   */
+  private findPageAnchor(tokens: string[]): { wordIndex: number; tokenIndex: number } | null {
+    if (tokens.length === 0 || this.targets.length === 0) return null;
+
+    // Priority 1: Check 2 consecutive spoken tokens matching 2 consecutive page words anywhere on the page
+    if (tokens.length >= 2) {
+      for (let ti = 0; ti + 1 < tokens.length; ti++) {
+        for (let wi = 0; wi + 1 < this.targets.length; wi++) {
+          if (isWordMatch(tokens[ti], this.targets[wi], false) && isWordMatch(tokens[ti + 1], this.targets[wi + 1], false)) {
+            return { wordIndex: wi, tokenIndex: ti };
+          }
+        }
+      }
+    }
+
+    // Priority 2: Check multi-word Muqatta'at / merged vocative anywhere on the page (e.g. "الف لام ميم" or "يا ايها")
+    for (let ti = 0; ti < tokens.length; ti++) {
+      for (let wi = 0; wi < this.targets.length; wi++) {
+        for (const exp of this.targets[wi].multiWordExpansions) {
+          if (ti + exp.length <= tokens.length) {
+            let ok = true;
+            for (let k = 0; k < exp.length; k++) {
+              if (levenshteinDistance(tokens[ti + k], exp[k]) > (exp[k].length >= 4 ? 1 : 0)) {
+                ok = false;
+                break;
+              }
+            }
+            if (ok) return { wordIndex: wi, tokenIndex: ti };
+          }
+        }
+      }
+    }
+
+    // Priority 3: Check a single spoken word matching the opening word of an Ayah on this page (len >= 3)
+    for (let ti = 0; ti < tokens.length; ti++) {
+      const tok = tokens[ti];
+      if (tok.length < 3) continue;
+      const openingHits: number[] = [];
+      for (let wi = 0; wi < this.targets.length; wi++) {
+        if (this.targets[wi].positionInVerse === 1 && isWordMatch(tok, this.targets[wi], true)) {
+          openingHits.push(wi);
+        }
+      }
+      if (openingHits.length === 1) {
+        return { wordIndex: openingHits[0], tokenIndex: ti };
+      }
+    }
+
+    // Priority 4: Unique exact/high-confidence word (>= 4 chars) anywhere on the page
+    for (let ti = 0; ti < tokens.length; ti++) {
+      const tok = tokens[ti];
+      if (tok.length < 4) continue;
+      const exactHits: number[] = [];
+      for (let wi = 0; wi < this.targets.length; wi++) {
+        if (scoreWordMatch(tok, this.targets[wi]) >= 0.95) {
+          exactHits.push(wi);
+        }
+      }
+      if (exactHits.length === 1) {
+        return { wordIndex: exactHits[0], tokenIndex: ti };
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Evaluates multiple ASR alternatives (e.g. Web Speech maxAlternatives = 3) and applies the one
+   * that matches the highest number of consecutive Quran words!
+   */
+  public ingestSpokenAlternatives(alternatives: string[], isFinalChunk = true): AlignmentSnapshot {
+    const clean = alternatives.map((a) => a.trim()).filter(Boolean);
+    if (clean.length <= 1) {
+      return this.ingestSpokenText(clean[0] ?? '', isFinalChunk);
+    }
+
+    let bestAlt = clean[0];
+    let bestGain = -1;
+    for (const alt of clean) {
+      const sim = new RecitationSessionAligner(this.targets);
+      sim.statuses = [...this.statuses];
+      sim.cursor = this.cursor;
+      sim.hasAnchored = this.hasAnchored;
+      const beforeCorrect = sim.statuses.filter((s) => s === 'correct').length;
+      const res = sim.ingestSpokenText(alt, isFinalChunk);
+      const gain = res.correctCount - beforeCorrect - res.missedCount * 0.5;
+      if (gain > bestGain) {
+        bestGain = gain;
+        bestAlt = alt;
+      }
+    }
+    return this.ingestSpokenText(bestAlt, isFinalChunk);
   }
 
   /**
@@ -529,6 +637,29 @@ export class RecitationSessionAligner {
     }
 
     let ti = 0;
+
+    // Free-start page anchor detection: if user hasn't anchored yet and starts reading from ANY Ayah on the page,
+    // detect which Ayah & Word they recited and lock onto it automatically!
+    if (!this.hasAnchored && this.cursor === 0) {
+      const firstMatchesStart =
+        isWordMatch(tokens[0], this.targets[0], false) ||
+        this.targets[0].multiWordExpansions.some(
+          (exp) =>
+            exp.length <= tokens.length &&
+            exp.every((w, k) => levenshteinDistance(tokens[k], w) <= (w.length >= 4 ? 1 : 0)),
+        );
+      if (!firstMatchesStart) {
+        const anchor = this.findPageAnchor(tokens);
+        if (anchor) {
+          this.statuses[0] = 'hidden';
+          this.cursor = anchor.wordIndex;
+          this.statuses[this.cursor] = 'current';
+          this.hasAnchored = true;
+          ti = anchor.tokenIndex;
+        }
+      }
+    }
+
     while (ti < tokens.length && this.cursor < this.targets.length) {
       const tok = tokens[ti];
       const curTarget = this.targets[this.cursor];
@@ -648,6 +779,7 @@ export class RecitationSessionAligner {
   }
 
   private markMatched(wordIndex: number) {
+    this.hasAnchored = true;
     this.statuses[wordIndex] = 'correct';
     this.lastMatchedWordIndex = wordIndex;
     this.lastMistake = null;
